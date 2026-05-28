@@ -1,0 +1,26 @@
+# Verification — {{PROJECT_NAME}}
+
+Acceptance criteria for what "done" means. `/verify` runs each `Check`, updates `Status` and `Last output`, and appends a Run summary block.
+
+**The DONE signal**: when every criterion is passing, the **last non-empty line** of this file is the literal string `DONE` (no punctuation, no whitespace). Ralph reads this to know the loop is finished.
+
+## Acceptance criteria
+
+| # | Criterion | Check | Status | Last output |
+|---|---|---|---|---|
+| 1 | Project bootstraps cleanly | `manual` |   |   |
+| 2 | First behavior captured by a test | `manual` |   |   |
+| 3 | README quick-start works on fresh clone | `manual` |   |   |
+
+_(Add criteria as features land. Prefer executable `Check` cells — wrap the command in backticks. Use `manual` only when there's no other choice.)_
+
+## Schema rules
+
+- `Check` cell is either an **executable command** wrapped in backticks, or the literal token `manual`.
+- `Status` is empty / ✅ / ❌ / ⏸ (skipped).
+- `Last output` is the first 80 chars of the check's combined stdout+stderr, with `…` if truncated.
+- `Criterion` and `Check` are authored by humans — `/verify` never modifies them.
+
+## Run summary
+
+_(appended by /verify on each run)_

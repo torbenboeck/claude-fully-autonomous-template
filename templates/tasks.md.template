@@ -1,0 +1,33 @@
+# Tasks -- {{PROJECT_NAME}}
+
+State lives in this file. Ralph picks the first `- [ ]` line, completes it fully, marks `- [x]`, and at the end of the iteration moves the `- [x]` line down into the `## Done` section. Don't store progress notes in Claude's context.
+
+## Conventions
+
+- `- [ ]` pending, `- [x]` done, `- [~]` in-progress (rare; Ralph normally completes in one shot).
+- Task IDs are `T-NNN`, monotonically increasing, **never reused**.
+- Tasks are imperative outcomes: "Add X endpoint", "Make Y deterministic"; not "Look into Z".
+- A task is done when its acceptance line (after `--`) is verifiable.
+
+## Idempotency rule (critical for Ralph)
+
+A task ID must appear **exactly once across `## Tasks` + `## Done` combined**. Before marking a task done, Ralph must:
+
+1. Search both sections for the T-ID.
+2. If the T-ID exists in `## Done` already (e.g. a previous iteration moved it but then crashed before removing from Tasks), delete the duplicate in `## Tasks` instead of marking and re-moving.
+3. Otherwise: mark `- [x]` in place, then move the line to `## Done`.
+
+This prevents the failure mode where an iteration marks a task done, fails before the move, and the next iteration sees both an unchecked entry and a Done entry.
+
+## Tasks
+
+- [ ] T-001 -- Confirm runtime bootstraps; primary test command exits 0 on empty project
+- [ ] T-002 -- Write first failing test capturing the smallest behavior in `plan.md` section Phase 2
+- [ ] T-003 -- Make T-002 green
+- [ ] T-004 -- Update `verification.md` Acceptance criteria row matching T-002
+
+_(add tasks below as `/plan` refines, or by hand for ad-hoc work)_
+
+## Done
+
+_(completed tasks accumulate below for traceability; Ralph moves `- [x]` lines down here at the end of each iteration -- after applying the idempotency rule above)_

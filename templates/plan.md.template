@@ -1,0 +1,35 @@
+# Plan — {{PROJECT_NAME}}
+
+## Goal
+
+{{PROJECT_GOAL}}
+
+## Scope
+
+- **In scope:** _(filled by /plan refinement)_
+- **Out of scope:** _(what we are deliberately not building)_
+- **Hard constraints:** _(non-negotiable invariants from the interview)_
+
+## Phases
+
+1. **Phase 1 — Bootstrap.** Scaffolding, smoke tests pass, repo published (if GitHub).
+2. **Phase 2 — Vertical slice.** Smallest possible end-to-end demo.
+3. **Phase 3 — Acceptance.** Tighten until `verification.md` ends with `DONE`.
+
+_(Refine with `/plan` once you know more.)_
+
+## First tasks
+
+The first 3–5 concrete tasks that unblock Phase 1. These get copied into `tasks.md` automatically by `/plan`.
+
+- [ ] T-001 — Confirm runtime bootstraps (test command runs green on an empty project)
+- [ ] T-002 — Write first failing test that captures the smallest behavior we want
+- [ ] T-003 — Make T-002 green
+
+## Risks
+
+_(known unknowns — fill as they emerge)_
+
+## Open questions
+
+_(things we deliberately deferred — list here so they don't fall off the table)_

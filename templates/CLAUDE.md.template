@@ -1,0 +1,81 @@
+# CLAUDE.md — {{PROJECT_NAME}}
+
+{{PROJECT_DESCRIPTION}}
+
+Initialized from `claude-automation-template` on {{TODAY}}.
+
+## Purpose
+
+{{PROJECT_GOAL}}
+
+## Stack
+
+- **Runtime:** {{RUNTIME}}
+- **Test strategy:** {{TEST_STRATEGY}}
+- **Hosting:** {{GIT_HOST}}
+
+Runtime-specific scaffolding and conventions are appended under `## Runtime` below.
+
+<!-- RALPH-SECTION-START -->
+## Working mode
+
+This repo uses the **Ralph loop** pattern for autonomous work when `{{USE_RALPH}} = yes`:
+
+- `plan.md` — what we're building and why.
+- `tasks.md` — concrete unchecked items. Ralph picks the first `- [ ]`, completes it, marks `- [x]`.
+- `verification.md` — acceptance criteria. When all pass, the file ends with a literal `DONE` line and the loop exits.
+
+**State lives in files, not in Claude's context.** Each Ralph iteration starts fresh. Do not assume memory from previous turns.
+<!-- RALPH-SECTION-END -->
+
+## Forbidden patterns
+
+Non-negotiable. If a task seems to require breaking one, **stop and ask**.
+
+{{FORBIDDEN_PATTERNS}}
+
+Default cross-project rules (always-on):
+
+- **No force-push, no destructive history rewrites** on `main` or `develop`. Locally blocked via `.claude/settings.json`; verify with `git config`.
+- **No secrets in commits.** PATs live in `${{PAT_ENV_VAR}}` (set permanently via `scripts/setup-github.ps1`).
+- **No `TODO`/`FIXME` without an issue link** if `{{GIT_HOST}}` = github.
+- **No `Bash(rm -rf *)`** without an explicit Ask prompt.
+- **Comment the *why*, not the *what*.**
+
+## Conventions
+
+- Code, identifiers, comments, filenames, technical docs: **English**.
+- User-facing strings: per-project — declare in this file if i18n applies.
+- Logging: structured templates, never interpolated strings. Never log secrets, full request bodies on auth endpoints, or PII.
+
+## Verification expectation
+
+After meaningful code changes:
+
+1. Run the project's test command (see `## Runtime` below).
+2. Update `verification.md` if behavior in scope of an acceptance criterion changed.
+3. Never declare a task done without the relevant test command being green.
+
+## Discovery hints
+
+- Build / test / run-locally → `README.md`.
+- Architectural decisions → `docs/architecture/decision-log.md` (created on first decision).
+- Open work → `tasks.md` + `verification.md`.
+- Ralph mechanics → `docs/ralph-loop.md`.
+- GitHub flow → `docs/github-setup.md` (if applicable).
+
+## Plan-first heuristic
+
+For anything touching **>2 files** or modifying core abstractions, **propose a plan before writing code**. Wait for confirmation. Small isolated edits don't need this.
+
+## Clarification behavior
+
+If requirements are unclear, ask 1–8 focused questions before proceeding. Always ask if in doubt — never make unfounded assumptions. Bubble up unanswered questions rather than guessing.
+
+If the task is clear, proceed without unnecessary questions.
+
+---
+
+## Runtime
+
+<!-- Runtime-specific snippet is appended here by /init-project from templates/runtimes/{{RUNTIME}}.md -->

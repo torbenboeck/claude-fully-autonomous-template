@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "_advisoryNote": "These deny/ask rules apply only when Claude runs WITHOUT --dangerously-skip-permissions. Ralph runs WITH the flag, so these are bypassed during autonomous loops. The real safety net during Ralph is the global ~/.claude/hooks/{pre_tool_bash,pre_tool_write}.sh which are NOT bypassed. See docs/ralph-loop.md, pitfall #5.",
+  "permissions": {
+    "deny": [
+      "Bash(rm -rf /*)",
+      "Bash(rm -rf ~*)",
+      "Bash(rm -rf .git*)",
+      "Bash(rm -rf .claude*)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push *--force*)",
+      "Bash(git reset --hard origin/main)",
+      "Bash(git reset --hard origin/develop)",
+      "Bash(git branch -D main*)",
+      "Bash(git branch -D develop*)",
+      "Bash(pwsh *Remove-Item*-Recurse*-Force*.git*)",
+      "Bash(pwsh *Remove-Item*-Recurse*-Force*.claude*)",
+      "Bash(powershell *Remove-Item*-Recurse*-Force*.git*)",
+      "Bash(powershell *Remove-Item*-Recurse*-Force*.claude*)",
+      "Bash(pwsh *del*.git*)",
+      "Bash(pwsh *rmdir*.git*)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git reset --hard *)",
+      "Bash(git rebase *)",
+      "Bash(rm -rf *)",
+      "Bash(pwsh *Remove-Item*-Recurse*)",
+      "Bash(powershell *Remove-Item*-Recurse*)",
+      "Write(.claude/state/initialized.json)"
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+# {{PROJECT_NAME}}
+
+{{PROJECT_DESCRIPTION}}
+
+## Status
+
+🟡 Active development. See `tasks.md` for the unit of work and `verification.md` for what "done" means.
+
+## Quick start
+
+{{RUNTIME_QUICKSTART}}
+
+(Rendered at init time from `templates/runtimes/{{RUNTIME}}.md` in the source template repo. That folder is removed from this project after rendering — change this section directly for project-specific tweaks, or change the source template if you want the next vibe-project to inherit it.)
+
+## Working with Claude
+
+This project ships with a Claude harness ready out of the box:
+
+- `/plan` — generate or refine `plan.md`.
+- `/status` — current progress against `tasks.md` and `verification.md`.
+- `/verify` — run acceptance checks, mark `DONE` if all green.
+- `/ralph` — start the autonomous Ralph loop (if enabled).
+
+The harness assumes a global `~/.claude/` set up with cross-project hooks and slash commands. See the `claude-automation-template` source for what's expected.
+
+## Goal
+
+{{PROJECT_GOAL}}
+
+## Repository structure
+
+```
+.claude/         Project-scoped slash commands and settings
+docs/            Reference docs (Ralph spec, GitHub flow)
+scripts/         Ralph drivers, GitHub setup
+plan.md          What we're building
+tasks.md         Unit-of-work for Ralph
+verification.md  Acceptance criteria; ends with DONE when satisfied
+```
+
+## License
+
+(declare if/when this becomes public)

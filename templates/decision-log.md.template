@@ -1,0 +1,60 @@
+# Architecture Decision Log — {{PROJECT_NAME}}
+
+Lightweight ADR log. One entry per real decision. No retroactive entries for things that were never seriously contested.
+
+Format: short title, date, status, context, decision, consequences.
+
+---
+
+## ADR-001 — Adopted claude-automation-template
+
+**Date:** {{TODAY}}
+**Status:** Accepted
+
+**Context.** We needed a starting point that minimizes ambiguity-killing time at the start of a new project. The choices were: copy-paste from an existing project, build from scratch, or use a dedicated template.
+
+**Decision.** Used `claude-automation-template` to scaffold this repo.
+
+**Consequences.**
+- The harness assumes a global `~/.claude/` with cross-project hooks. Without that, slash commands referenced in `CLAUDE.md` may not work.
+- Ralph-loop pattern is wired in: `tasks.md` + `verification.md` + `scripts/ralph.{sh,ps1}` is the autonomous-execution contract.
+- Forbidden patterns and runtime conventions baked into `CLAUDE.md` at init time. Update there, not here.
+
+---
+
+## ADR-002 — GitHub MCP server (read-only, Docker-isolated)
+
+**Date:** {{TODAY}}
+**Status:** Accepted
+
+**Context.** Claude Code can call GitHub APIs directly via the Model Context Protocol. Two trust dimensions matter: the supply chain of the MCP server binary, and the GitHub PAT it's given.
+
+**Decision.** Adopt `ghcr.io/github/github-mcp-server:v0.31.0` as a project-scoped MCP server, declared in `.mcp.json`. Three defense-in-depth layers:
+
+1. **Fine-grained PAT** (`{{PAT_ENV_VAR}}`). Read-only, scoped to `{{PROJECT_NAME}}` repo only.
+2. **Server-side allowlist.** `GITHUB_TOOLSETS=repos,issues,pull_requests` and `GITHUB_READ_ONLY=1`.
+3. **Container isolation.** Runs as `docker run -i --rm` with no volume mounts.
+
+**Consequences.**
+- Reproducible: config travels with the repo.
+- Cold-start latency: 400–800 ms first call per session.
+- Write-access is intentionally out of scope; revisit under a separate ADR when needed.
+
+---
+
+## Template
+
+When adding a new ADR, copy this:
+
+```
+## ADR-XXX — <decision>
+
+**Date:** YYYY-MM-DD
+**Status:** Proposed | Accepted | Superseded by ADR-YYY | Deprecated
+
+**Context.** What problem are we solving? What constraints apply?
+
+**Decision.** What did we choose?
+
+**Consequences.** What follows from this — both the upside and the trade-offs we accept?
+```
