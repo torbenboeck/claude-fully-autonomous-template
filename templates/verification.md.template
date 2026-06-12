@@ -2,7 +2,7 @@
 
 Acceptance criteria for what "done" means. `/verify` runs each `Check`, updates `Status` and `Last output`, and appends a Run summary block.
 
-**The DONE signal**: when every criterion is passing, the **last non-empty line** of this file is the literal string `DONE` (no punctuation, no whitespace). Ralph reads this to know the loop is finished.
+**The DONE signal**: when every criterion is passing (or explicitly accepted as a skip, `⏸`, per `/verify`), the **last non-empty line** of this file is the literal string `DONE` (no punctuation, no whitespace). Ralph reads this to know the loop is finished.
 
 ## Acceptance criteria
 

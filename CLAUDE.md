@@ -1,27 +1,79 @@
-# CLAUDE.md — claude-automation-template (uninitialized)
+# CLAUDE.md — operating contract (fully-autonomous template)
 
-This file is a stub. The project hasn't been initialized yet.
+> This is a **starter**. Two ways in: run **`/init-project`** (interview → deterministic
+> render of CLAUDE.md/plan/tasks/verification, recommended) — or replace the EDIT-ME
+> blocks manually. Either way, keep this file tight (well under ~200 lines — every Ralph
+> iteration re-reads it). See `BOOTSTRAP.md`.
 
-## First-run protocol
+<!-- EDIT-ME: one-paragraph description of THIS project. -->
+PROJECT: <what this project is>.
 
-If `.claude/state/initialized.json` does **not** exist:
+## Source of truth
+<!-- EDIT-ME: point at your spec. -->
+The specification in `spec/` (start at `spec/00-overview.md`) is normative. **If code and spec
+disagree, the spec wins.** An explicit `[OPEN]` marker is a deliberate user call — surface those.
+For ordinary spec silence or an apparent contradiction you hit mid-build, follow the
+**Clarification & escalation policy** below (decide provisionally first — don't halt by default).
 
-1. Read `BOOTSTRAP.md`.
-2. Tell the user to run `/init-project`.
-3. Do not perform any other work until initialized.
+## Working mode (autonomous, local-only)
+State lives in **files and git**, not in context. Each Ralph iteration starts fresh.
+- `plan.md` — phases & build order.
+- `tasks.md` — the work queue: pick the first `- [ ]`, complete it, move it to `## Done`
+  (apply the idempotency rule). IDs `T-NNN`, never reused.
+- `verification.md` — acceptance criteria; when all green, the file's last non-empty
+  line is the literal `DONE` (the Ralph exit signal).
 
-If `.claude/state/initialized.json` **does** exist: this file should already have been replaced by the project-specific `CLAUDE.md` rendered from `templates/CLAUDE.md.template`. If you see this stub *and* the state file exists, something went wrong during init — stop and ask the user.
+Commands: `/ship <task>` (implement → self-verify green → **Codex review on the
+codebase** → **local commit** on PASS), `/deploy <bump>` (build → runnable
+`deploy/<version>/`), `/verify`, `/status`, `/ralph`, `/plan`.
 
-## Global harness assumption
+## Non-negotiable invariants (forbidden patterns — STOP and ASK if blocked)
+- **Local only.** Never add a git remote, never `git push` (the hook blocks it). Commit
+  locally; rollback via `git revert`.
+- **Stay in the repo.** No writes outside the project root; no reads/writes of secrets
+  (`.env`, keys); no pipe-to-shell, no `sudo`, no destructive `rm`/reset. (Hooks enforce
+  this and fail-closed.)
+- **Never commit red.** Tests + typecheck + lint/build must be green before review, and
+  review must return `VERDICT: PASS`, before any commit.
+- **Up to 5 fix+re-review cycles** per task; decide trivial/aesthetic calls yourself (log to `docs/decisions.md`), defer non-critical dead-ends to `docs/backlog.md` and continue, and follow the **Clarification & escalation policy** below — prefer a logged provisional decision over halting.
+<!-- EDIT-ME: add project-specific invariants (e.g. determinism, module boundaries). -->
 
-This template assumes a global `~/.claude/` is set up with:
+## Clarification & escalation policy (provisional-decision-first)
+When the spec is silent, or two passages appear to conflict, **do not halt by default**:
+1. **Decide it yourself when you responsibly can.** If you can state a defensible, spec-consistent
+   default — including a clear recommendation between options — TAKE IT. Record it in
+   `docs/decisions.md` tagged `[PROVISIONAL]`/`[REVISIT]` (the choice, the rationale, the rejected
+   alternative, how to reverse it) and **continue**. Most "spec is unclear" moments are this.
+2. **Escalate** (`## NEEDS-HUMAN: …` in `docs/escalations.md`, which halts the loop) **only when
+   BOTH:** (a) you genuinely cannot choose responsibly — the options diverge in *user-facing product
+   direction or values*, the user's call, not a code detail; **AND** (b) the choice is hard to
+   reverse / high blast-radius, or it blocks all remaining work.
+3. **An upcoming freeze or ordering dependency is NOT, by itself, a reason to halt.** Make the
+   provisional call now, proceed, and tag it `[REVISIT]`; reversing a freshly-frozen artifact early
+   is cheap. Escalate only if un-freezing later would be genuinely expensive.
+Explicit `[OPEN]` spec markers are the exception — those are deliberate user calls; surface them.
+When in doubt, prefer a logged provisional decision over a human halt.
 
-- Hooks: `pre_tool_bash.sh`, `pre_tool_write.sh`, `_lib.sh`
-- Slash commands: `/format`, `/lint`, `/test`, `/status`, `/explain`
-- Skills: `generate-adr` and personal skills
+## Conventions
+- Code, identifiers, comments, filenames, technical docs: **English**.
+- Comment the **why**, not the **what**.
+- User-facing strings: localised if the project does i18n (declare languages here).
+- Plan-first for anything touching >2 files or core abstractions; small edits don't need it.
 
-Do **not** redefine these at the project scope. The `.claude/settings.json` here only adds project-relevant deny/ask rules.
+## Clarification behavior
+**Interactive sessions** (a human is present): if requirements are unclear, ask 1–8 focused
+questions before proceeding; don't make unfounded assumptions. **Autonomous loop** (no human in
+the turn): follow the Clarification & escalation policy above — make a logged provisional decision
+and keep going; reserve halting for genuine user product/values calls that are costly to reverse.
 
-## Why this file is so short
+## Discovery hints
+- Spec & decisions → `spec/`.
+- Autonomy rules & safety → `docs/ralph-loop.md`, `docs/autonomous-best-practices.md`.
+- Ship/deploy mechanics → `docs/ship-deploy-workflow.md`, `docs/codex-review-setup.md`.
+- Build/test/run → `README.md` (+ `## Runtime` below if present).
+- Engine choice (must be headless-verifiable) → `docs/engine-selection.md`.
+- Art/asset generation + validation gate → `docs/asset-pipeline.md` (style in `art/style.md`, manifest in `art/assets.json`).
+- End-to-end example → `docs/worked-example.md`.
 
-The whole point of this template is to defer all project-specific context to the interview. Until you know runtime, scope, and constraints, there's nothing useful to put in `CLAUDE.md` — and bloating it pre-interview just trains bad reflexes.
+## Runtime
+<!-- EDIT-ME: paste the relevant templates/runtimes/<runtime>.md snippet (build/test commands). -->

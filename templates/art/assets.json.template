@@ -1,0 +1,50 @@
+{
+  "_comment": "Copy to art/assets.json and edit. The shared art direction lives in art/style.md (auto-prepended); keep per-entry prompts about CONTENT, not style. Each entry: { id, file, prompt, kind?, type?, size?, background?, provider?, raw?, pending?, params? }. Generate with: node scripts/gen-image.mjs --manifest art/assets.json  (add --dry-run to plan without spending). Validate with: node scripts/validate-assets.mjs.",
+  "assets": [
+    {
+      "id": "player-idle",
+      "file": "art/player/idle.png",
+      "prompt": "the player character standing in a neutral idle pose, facing right, full body, centered",
+      "kind": "2d",
+      "type": "sprite",
+      "size": "1024x1024",
+      "background": "transparent"
+    },
+    {
+      "id": "enemy-grunt",
+      "file": "art/enemies/grunt.png",
+      "prompt": "a basic enemy creature, menacing but readable silhouette, facing left",
+      "kind": "2d",
+      "type": "sprite",
+      "size": "1024x1024",
+      "background": "transparent"
+    },
+    {
+      "id": "bg-level-1",
+      "file": "art/backgrounds/level-1.png",
+      "prompt": "the first level's background environment, parallax-friendly, no characters",
+      "kind": "2d",
+      "type": "background",
+      "size": "1536x1024",
+      "background": "opaque"
+    },
+    {
+      "id": "icon-coin",
+      "file": "art/ui/coin.png",
+      "prompt": "a collectible coin pickup icon, simple and bold",
+      "kind": "2d",
+      "type": "icon",
+      "size": "1024x1024",
+      "background": "transparent"
+    },
+    {
+      "id": "prop-barrel-3d",
+      "file": "art/models/barrel.glb",
+      "prompt": "a wooden barrel prop",
+      "kind": "3d",
+      "type": "model",
+      "provider": "manual",
+      "pending": true
+    }
+  ]
+}

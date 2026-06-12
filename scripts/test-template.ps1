@@ -92,14 +92,17 @@ function Run-Case {
         Assert "init-project.md removed"        (-not (Test-Path (Join-Path $caseDir '.claude\commands\init-project.md')))
         Assert "render-init.ps1 removed"        (-not (Test-Path (Join-Path $caseDir 'scripts\render-init.ps1')))
         Assert "new-from-template.ps1 removed"  (-not (Test-Path (Join-Path $caseDir 'scripts\new-from-template.ps1')))
+        Assert "test-template.ps1 removed"      (-not (Test-Path (Join-Path $caseDir 'scripts\test-template.ps1')))
         Assert "init-answers.json removed"      (-not (Test-Path (Join-Path $caseDir '.claude\state\init-answers.json')))
 
         # No leftover placeholders
         $placeholderHit = $null
-        Get-ChildItem -Recurse -File -LiteralPath $caseDir | ForEach-Object {
+        # .claude/commands is excluded: command docs legitimately show literal {{...}} examples.
+        Get-ChildItem -Recurse -File -LiteralPath $caseDir |
+            Where-Object { $_.FullName -notlike '*\.claude\commands\*' } | ForEach-Object {
             $c = Get-Content -Raw -LiteralPath $_.FullName -ErrorAction SilentlyContinue
             if ($c -and ($c -match '\{\{[A-Z_][A-Z0-9_]*\}\}')) {
-                $script:placeholderHit = "$($_.FullName) :: $($Matches[0])"
+                $placeholderHit = "$($_.FullName) :: $($Matches[0])"
             }
         }
         Assert "no leftover {{PLACEHOLDER}} in any rendered file" ($null -eq $placeholderHit) $placeholderHit
@@ -111,6 +114,32 @@ function Run-Case {
             $stateOk = ($st.projectName -eq $Answers.PROJECT_NAME)
         } catch {}
         Assert "initialized.json parses + has correct projectName" $stateOk
+
+        # GitHub push-relax patches (step 10c)
+        if ($Answers.GIT_HOST -eq 'github') {
+            $hookC = Get-Content -Raw (Join-Path $caseDir '.claude\hooks\pre_tool_bash.sh')
+            Assert "plain-push hook clause relaxed (github)" ($hookC -notmatch '\*"git push"\*\)')
+            Assert "force-push hook clause kept (github)"    ($hookC -match 'git push --force')
+            $setC = Get-Content -Raw (Join-Path $caseDir '.claude\settings.json')
+            Assert "settings deny lacks plain push (github)" ($setC -notmatch '"Bash\(git push\*\)"')
+            Assert "settings deny keeps force push (github)" ($setC -match '"Bash\(git push --force\*\)"')
+            $spC = Get-Content -Raw (Join-Path $caseDir 'scripts\smoke-perms.sh')
+            Assert "smoke-perms.sh expects force-push (github)" ($spC -match 'git push --force')
+            $sppC = Get-Content -Raw (Join-Path $caseDir 'scripts\smoke-perms.ps1')
+            Assert "smoke-perms.ps1 expects force-push (github)" ($sppC -match 'git push --force')
+        }
+
+        # Game/app track
+        if ($Answers.PROJECT_KIND -eq 'game') {
+            Assert "art/style.md rendered (game)"    (Test-Path (Join-Path $caseDir 'art\style.md'))
+            Assert "art/assets.json rendered (game)" (Test-Path (Join-Path $caseDir 'art\assets.json'))
+            $ckGame = Get-Content -Raw (Join-Path $caseDir 'CLAUDE.md')
+            Assert "GAME section kept (game)" ($ckGame -match 'Game track')
+        } else {
+            Assert "game docs removed (app)" (-not (Test-Path (Join-Path $caseDir 'docs\engine-selection.md')))
+            $ckApp = Get-Content -Raw (Join-Path $caseDir 'CLAUDE.md')
+            Assert "GAME section stripped (app)" ($ckApp -notmatch 'Game track')
+        }
 
         # Conditional: .mcp.json
         $expectMcp = ($Answers.GIT_HOST -eq 'github' -and $Answers.USE_GITHUB_MCP -eq 'yes')
@@ -159,6 +188,7 @@ function Run-Case {
             'dotnet'       { '.NET' }
             'python'       { 'Python' }
             'vanilla-html' { 'Vanilla HTML' }
+            'godot'        { 'Godot' }
             'other'        { 'Other' }
         }
         Assert "runtime snippet ($($Answers.RUNTIME)) appended to CLAUDE.md" ($claudeContent -match [regex]::Escape($runtimeMarker))
@@ -170,6 +200,7 @@ function Run-Case {
             'dotnet'       { 'bin/' }
             'python'       { '__pycache__' }
             'vanilla-html' { 'node_modules' }
+            'godot'        { '.godot' }
             'other'        { '' }
         }
         if ($expectedGitignoreToken) {
@@ -220,6 +251,14 @@ Run-Case -Name 'C-python-no-mcp-no-ci' -Answers @{
     USE_GITHUB_MCP = 'no'; USE_RALPH = 'yes'
     FORBIDDEN_PATTERNS = '- No DB; no third-party CDN.'
     PROJECT_GOAL = 'Implement and test one function.'
+}
+
+Run-Case -Name 'E-godot-game-local' -Answers @{
+    PROJECT_NAME = 'smoke-game'; PROJECT_DESCRIPTION = 'Godot game, local-only, full Ralph.'
+    PROJECT_KIND = 'game'; RUNTIME = 'godot'; TEST_STRATEGY = 'framework-no-CI'
+    GIT_HOST = 'local'; USE_RALPH = 'yes'
+    FORBIDDEN_PATTERNS = '- Deterministic generation only.'
+    PROJECT_GOAL = 'Render a game-track project.'
 }
 
 Run-Case -Name 'D-dotnet-mcp' -Answers @{

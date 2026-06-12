@@ -1,4 +1,11 @@
-# GitHub setup -- two-phase flow
+# GitHub setup -- two-phase flow (OPT-IN)
+
+> **This template is local-only by default** -- the fail-closed bash hook blocks every
+> `git push`, and that is the recommended mode for autonomous (Ralph) runs. GitHub hosting
+> is an explicit opt-in chosen in the `/init-project` interview (`GIT_HOST=github`). When
+> chosen, the renderer relaxes the plain-push block in `.claude/hooks/pre_tool_bash.sh`
+> (force-push and history rewrites stay blocked forever). If you flip an already-rendered
+> local-only project to GitHub later, you must make that hook edit yourself -- consciously.
 
 When `/init-project` picks `github` as the host, the rendering script does **not** call GitHub. Instead, after rendering completes and the initial commit is made, the user runs `scripts/setup-github.ps1` from PowerShell. That script has two phases:
 

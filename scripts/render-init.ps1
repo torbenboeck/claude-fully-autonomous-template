@@ -150,7 +150,7 @@ if ($answers.PROJECT_NAME -notmatch '^[a-z][a-z0-9-]{1,}[a-z0-9]$') {
     Fail "PROJECT_NAME '$($answers.PROJECT_NAME)' must be kebab-case (^[a-z][a-z0-9-]{1,}[a-z0-9]$)"
 }
 
-$validRuntimes = @('node','dotnet','python','vanilla-html','other')
+$validRuntimes = @('node','dotnet','python','vanilla-html','godot','other')
 if ($answers.RUNTIME -notin $validRuntimes) {
     Fail "RUNTIME '$($answers.RUNTIME)' must be one of: $($validRuntimes -join ', ')"
 }
@@ -158,6 +158,17 @@ if ($answers.RUNTIME -notin $validRuntimes) {
 $validHosts = @('github','local')
 if ($answers.GIT_HOST -notin $validHosts) {
     Fail "GIT_HOST '$($answers.GIT_HOST)' must be one of: $($validHosts -join ', ')"
+}
+
+# Project kind -- optional, defaults to 'app'. 'game' keeps the engine/asset track and
+# stages art/style.md + art/assets.json; 'app' strips game-only files after the move.
+$projectKind = 'app'
+if ($answers.PSObject.Properties.Name.Contains('PROJECT_KIND')) {
+    $projectKind = $answers.PROJECT_KIND
+}
+$validKinds = @('app','game')
+if ($projectKind -notin $validKinds) {
+    Fail "PROJECT_KIND '$projectKind' must be one of: $($validKinds -join ', ')"
 }
 
 $useGithubMcp = $false
@@ -169,6 +180,21 @@ if ($answers.GIT_HOST -eq 'github') {
     $useGithubMcp = ($answers.USE_GITHUB_MCP -eq 'yes')
     $repoVisibility = if ($answers.PSObject.Properties.Name.Contains('REPO_VISIBILITY')) { $answers.REPO_VISIBILITY } else { 'private' }
 }
+
+# Ship/deploy workflow mode -- LEGACY (Q10 is retired; /ship + /deploy are always kept).
+# The answer is still accepted and recorded in initialized.json for back-compat.
+$shipDeployMode = 'none'
+if ($answers.GIT_HOST -eq 'github' -and $answers.TEST_STRATEGY -eq 'framework-with-CI') {
+    if ($answers.PSObject.Properties.Name.Contains('SHIP_DEPLOY_MODE')) {
+        $shipDeployMode = $answers.SHIP_DEPLOY_MODE
+    }
+    $validShipModes = @('ship+deploy','ship-only','none')
+    if ($shipDeployMode -notin $validShipModes) {
+        Fail "SHIP_DEPLOY_MODE '$shipDeployMode' must be one of: $($validShipModes -join ', ')"
+    }
+}
+$useShipFlow   = ($shipDeployMode -in @('ship+deploy','ship-only'))
+$useDeployFlow = ($shipDeployMode -eq 'ship+deploy')
 
 # ------------------------------------------------------------------ 2. derive computed values
 $projectUpper     = To-UpperSnake $answers.PROJECT_NAME
@@ -228,6 +254,9 @@ $vars = @{
     'USE_GITHUB_MCP'      = if ($useGithubMcp) { 'yes' } else { 'no' }
     'USE_RALPH'           = $answers.USE_RALPH
     'USE_RALPH_BOOL'      = $useRalphBool
+    'USE_SHIP_FLOW'       = if ($useShipFlow)   { 'yes' } else { 'no' }
+    'USE_DEPLOY_FLOW'     = if ($useDeployFlow) { 'yes' } else { 'no' }
+    'SHIP_DEPLOY_MODE'    = $shipDeployMode
     'REPO_VISIBILITY'     = $repoVisibility
     'PAT_ENV_VAR'         = $patEnvVar
     'PAT_ENV_REF'         = $patEnvRef
@@ -235,6 +264,7 @@ $vars = @{
     'TODAY'               = $today
     'TEMPLATE_GIT_HASH'   = $templateGitHash
     'RUNTIME_QUICKSTART'  = $runtimeQuickstart
+    'PROJECT_KIND'        = $projectKind
 }
 
 Write-Host "Substitution map:" -ForegroundColor Cyan
@@ -255,6 +285,11 @@ $renderPlan = @(
     @{ From = 'tasks.md.template';         To = 'tasks.md' },
     @{ From = 'verification.md.template';  To = 'verification.md' }
 )
+# Game projects also get the art-direction scaffolding (style preamble + asset manifest).
+if ($projectKind -eq 'game') {
+    $renderPlan += @{ From = 'art\style.md.template';    To = 'art\style.md' }
+    $renderPlan += @{ From = 'art\assets.json.template'; To = 'art\assets.json' }
+}
 
 Write-Step "Rendering core files to stage"
 foreach ($p in $renderPlan) {
@@ -292,7 +327,7 @@ if ($answers.GIT_HOST -eq 'github' -and $useGithubMcp) {
         -Vars $vars
     Validate-Json (Join-Path $StageDir '.mcp.json')
 
-    Write-Step "Rendering docs/architecture/decision-log.md (ADR-001 + ADR-002)"
+    Write-Step "Rendering docs/architecture/decision-log.md (ADR-001..003)"
     Render-File `
         -From (Join-Path $TemplateDir 'decision-log.md.template') `
         -To   (Join-Path $StageDir 'docs\architecture\decision-log.md') `
@@ -450,6 +485,98 @@ if ($answers.USE_RALPH -ne 'yes') {
     }
 }
 
+# /ship and /deploy are the core host-agnostic flow (adversarial review on the codebase,
+# local commit / folder artifact on PASS) and are kept for EVERY project. The legacy
+# SHIP_DEPLOY_MODE answer survives only as metadata in initialized.json
+# (see docs/interview-questions.md, "Q10 -- RETIRED").
+
+# ------------------------------------------------------------------ 10b. app projects: strip the game track
+if ($projectKind -ne 'game') {
+    Write-Step "PROJECT_KIND=app -> removing game-track files"
+    $gameOnly = @(
+        'docs\engine-selection.md',
+        'docs\asset-pipeline.md',
+        'docs\worked-example.md',
+        'scripts\validate-assets.mjs',
+        'scripts\gen-image.mjs',
+        'scripts\gen-image.ps1',
+        'scripts\gen-image.sh',
+        'examples'
+    )
+    foreach ($g in $gameOnly) {
+        $full = Join-Path $ProjectRoot $g
+        if (Test-Path $full) {
+            if ((Get-Item $full).PSIsContainer) { Remove-Item -Recurse -Force $full }
+            else { Remove-Item -Force $full }
+        }
+    }
+    $claudeFinal = Join-Path $ProjectRoot 'CLAUDE.md'
+    if (Test-Path $claudeFinal) {
+        $c = Get-Content -Raw -LiteralPath $claudeFinal
+        $c = [regex]::Replace($c, '(?ms)<!-- GAME-SECTION-START -->.+?<!-- GAME-SECTION-END -->\r?\n?', '')
+        Set-Content -LiteralPath $claudeFinal -Value $c
+    }
+}
+
+# ------------------------------------------------------------------ 10b2. hosting-conditional CLAUDE.md sections
+# Exactly one of LOCALONLY-SECTION / GITHUB-SECTION survives in the rendered CLAUDE.md.
+$claudeFinal = Join-Path $ProjectRoot 'CLAUDE.md'
+if (Test-Path $claudeFinal) {
+    $c = Get-Content -Raw -LiteralPath $claudeFinal
+    if ($answers.GIT_HOST -eq 'github') {
+        $c = [regex]::Replace($c, '(?ms)<!-- LOCALONLY-SECTION-START -->.+?<!-- LOCALONLY-SECTION-END -->\r?\n?', '')
+    } else {
+        $c = [regex]::Replace($c, '(?ms)<!-- GITHUB-SECTION-START -->.+?<!-- GITHUB-SECTION-END -->\r?\n?', '')
+    }
+    Set-Content -LiteralPath $claudeFinal -Value $c
+}
+
+# ------------------------------------------------------------------ 10c. github projects: allow plain push
+# The fail-closed defaults block ALL plain `git push` (local-only template). For
+# GIT_HOST=github plain push must work; force-push stays blocked everywhere. Patch the
+# bash hook, the settings.json deny list, and BOTH smoke tests (so the safety gate still
+# passes afterwards). Find-patterns are ASCII-only so an ANSI/UTF-8 read mismatch cannot
+# silently miss; replacements are applied with String.Replace (no regex-group expansion).
+if ($answers.GIT_HOST -eq 'github') {
+    Write-Step "GIT_HOST=github -> allowing plain push (force-push stays blocked)"
+    $pushPatches = @(
+        @{ File = '.claude\hooks\pre_tool_bash.sh'
+           Pattern = '(?m)^\s*\*"git push"\*\)\s*block "git push[^\r\n]*'
+           Replacement = '  # plain git push allowed: GIT_HOST=github (set by /init-project); force-push stays blocked above.' },
+        @{ File = '.claude\settings.json'
+           Pattern = '(?m)^\s*"Bash\(git push\*\)",\r?\n'
+           Replacement = '' },
+        @{ File = 'scripts\smoke-perms.sh'
+           Pattern = '(?m)^expect_block "git push"\s+pre_tool_bash\.sh[^\r\n]*'
+           Replacement = 'expect_block "git push --force" pre_tool_bash.sh ''{"tool_input":{"command":"git push --force origin main"}}''' },
+        @{ File = 'scripts\smoke-perms.ps1'
+           Pattern = "(?m)^Expect 'git push'[^\r\n]*"
+           Replacement = "Expect 'git push --force' 'pre_tool_bash.sh' '{""tool_input"":{""command"":""git push --force origin main""}}' `$true" }
+    )
+    foreach ($pp in $pushPatches) {
+        $f = Join-Path $ProjectRoot $pp.File
+        if (-not (Test-Path $f)) { Write-Host "WARNING: $($pp.File) missing -- push patch skipped." -ForegroundColor Yellow; continue }
+        $raw = Get-Content -Raw -LiteralPath $f
+        $m = [regex]::Match($raw, $pp.Pattern)
+        if (-not $m.Success) {
+            Write-Host "WARNING: push pattern not found in $($pp.File) -- review manually for GIT_HOST=github." -ForegroundColor Yellow
+            continue
+        }
+        $raw = $raw.Replace($m.Value, $pp.Replacement)
+        Set-Content -LiteralPath $f -Value $raw -NoNewline
+    }
+}
+
+# ------------------------------------------------------------------ 10d. strip surviving section markers
+# All conditional strips are done; remove the marker comments of the sections that
+# SURVIVED (content stays) so the rendered CLAUDE.md is clean.
+$claudeFinal = Join-Path $ProjectRoot 'CLAUDE.md'
+if (Test-Path $claudeFinal) {
+    $c = Get-Content -Raw -LiteralPath $claudeFinal
+    $c = [regex]::Replace($c, '(?m)^<!-- (?:RALPH|SHIP|GAME|LOCALONLY|GITHUB)-SECTION-(?:START|END) -->\r?\n?', '')
+    Set-Content -LiteralPath $claudeFinal -Value $c
+}
+
 # ------------------------------------------------------------------ 11. cleanup template scaffolding
 Write-Step "Cleaning up template scaffolding"
 $toRemove = @(
@@ -459,7 +586,8 @@ $toRemove = @(
     'docs\design-decisions.md',
     '.claude\commands\init-project.md',
     'scripts\render-init.ps1',
-    'scripts\new-from-template.ps1'
+    'scripts\new-from-template.ps1',
+    'scripts\test-template.ps1'
 )
 foreach ($r in $toRemove) {
     $full = Join-Path $ProjectRoot $r
@@ -480,13 +608,16 @@ if (-not (Test-Path $stateDir)) { New-Item -ItemType Directory -Force -Path $sta
 $state = [ordered]@{
     initializedAt           = $today
     projectName             = $answers.PROJECT_NAME
+    projectKind             = $projectKind
     runtime                 = $answers.RUNTIME
     gitHost                 = $answers.GIT_HOST
     useRalph                = ($answers.USE_RALPH -eq 'yes')
     useGithubMcp            = $useGithubMcp
+    useShipFlow             = $useShipFlow
+    useDeployFlow           = $useDeployFlow
     testStrategy            = $answers.TEST_STRATEGY
     templateCommitOfOrigin  = $templateGitHash
-    rendererVersion         = '1.0'
+    rendererVersion         = '1.2'
 }
 $state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stateDir 'initialized.json')
 
@@ -502,5 +633,9 @@ if ($useGithubMcp) { Write-Host "  .mcp.json  docs\architecture\decision-log.md"
 if ($answers.GIT_HOST -eq 'github' -and $answers.TEST_STRATEGY -eq 'framework-with-CI') {
     Write-Host "  .github\workflows\ci.yml"
 }
+Write-Host ""
+$cmds = "Commands available: /plan /ship /deploy /verify /status"
+if ($answers.USE_RALPH -eq 'yes') { $cmds += " /ralph" }
+Write-Host $cmds
 Write-Host ""
 exit 0

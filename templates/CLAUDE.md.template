@@ -1,8 +1,10 @@
-# CLAUDE.md — {{PROJECT_NAME}}
+# CLAUDE.md — operating contract ({{PROJECT_NAME}})
 
 {{PROJECT_DESCRIPTION}}
 
-Initialized from `claude-automation-template` on {{TODAY}}.
+Initialized from `claude-fully-autonomous-template` on {{TODAY}} (template commit {{TEMPLATE_GIT_HASH}}).
+
+> Keep this file tight (well under ~200 lines) — every Ralph iteration re-reads it.
 
 ## Purpose
 
@@ -10,72 +12,57 @@ Initialized from `claude-automation-template` on {{TODAY}}.
 
 ## Stack
 
+- **Kind:** {{PROJECT_KIND}}
 - **Runtime:** {{RUNTIME}}
 - **Test strategy:** {{TEST_STRATEGY}}
 - **Hosting:** {{GIT_HOST}}
 
 Runtime-specific scaffolding and conventions are appended under `## Runtime` below.
 
+## Source of truth
+
+The specification in `spec/` (start at `spec/00-overview.md`) is normative. **If code and
+spec disagree, the spec wins.** An explicit `[OPEN]` marker is a deliberate user call —
+surface those. For ordinary spec silence or an apparent contradiction you hit mid-build,
+follow the **Clarification & escalation policy** below (decide provisionally first — don't
+halt by default).
+
 <!-- RALPH-SECTION-START -->
-## Working mode
+## Working mode (autonomous)
 
-This repo uses the **Ralph loop** pattern for autonomous work when `{{USE_RALPH}} = yes`:
+State lives in **files and git**, not in context. Each Ralph iteration starts fresh — do
+not assume memory from previous turns.
 
-- `plan.md` — what we're building and why.
-- `tasks.md` — concrete unchecked items. Ralph picks the first `- [ ]`, completes it, marks `- [x]`.
-- `verification.md` — acceptance criteria. When all pass, the file ends with a literal `DONE` line and the loop exits.
+- `plan.md` — phases & build order.
+- `tasks.md` — the work queue: pick the first `- [ ]`, complete it, move it to `## Done`
+  (apply the idempotency rule). IDs `T-NNN`, never reused.
+- `verification.md` — acceptance criteria; when all green, the file's last non-empty
+  line is the literal `DONE` (the Ralph exit signal).
 
-**State lives in files, not in Claude's context.** Each Ralph iteration starts fresh. Do not assume memory from previous turns.
+Commands: `/ship <task>` (implement → self-verify green → adversarial review → commit on
+PASS), `/verify`, `/status`, `/ralph`, `/plan`. Loop drivers: `scripts/ralph.{sh,ps1}`,
+supervised: `scripts/run-supervised.sh` (see `docs/ralph-loop.md`).
 <!-- RALPH-SECTION-END -->
 
-## Forbidden patterns
+## Non-negotiable invariants (forbidden patterns — STOP and ASK if blocked)
 
-Non-negotiable. If a task seems to require breaking one, **stop and ask**.
+<!-- LOCALONLY-SECTION-START -->
+- **Local only.** Never add a git remote, never `git push` (the hook blocks it). Commit
+  locally; rollback via `git revert`.
+<!-- LOCALONLY-SECTION-END -->
+<!-- GITHUB-SECTION-START -->
+- **GitHub-hosted.** Plain `git push` is allowed; **force-push and history rewrites on
+  `main` are not** (hook-blocked). No secrets in commits — the PAT lives in
+  `{{PAT_ENV_REF}}` only. See `docs/github-setup.md`.
+<!-- GITHUB-SECTION-END -->
+- **Stay in the repo.** No writes outside the project root; no reads/writes of secrets
+  (`.env`, keys); no pipe-to-shell, no `sudo`, no destructive `rm`/reset. (Hooks enforce
+  this and fail-closed.)
+- **Never commit red.** Tests + typecheck + lint/build must be green before review, and
+  review must return `VERDICT: PASS`, before any commit.
+- **Up to 5 fix+re-review cycles** per task; decide trivial/aesthetic calls yourself (log
+  to `docs/decisions.md`), defer non-critical dead-ends to `docs/backlog.md` and continue,
+  and follow the **Clarification & escalation policy** below — prefer a logged provisional
+  decision over halting.
 
-{{FORBIDDEN_PATTERNS}}
-
-Default cross-project rules (always-on):
-
-- **No force-push, no destructive history rewrites** on `main` or `develop`. Locally blocked via `.claude/settings.json`; verify with `git config`.
-- **No secrets in commits.** PATs live in `${{PAT_ENV_VAR}}` (set permanently via `scripts/setup-github.ps1`).
-- **No `TODO`/`FIXME` without an issue link** if `{{GIT_HOST}}` = github.
-- **No `Bash(rm -rf *)`** without an explicit Ask prompt.
-- **Comment the *why*, not the *what*.**
-
-## Conventions
-
-- Code, identifiers, comments, filenames, technical docs: **English**.
-- User-facing strings: per-project — declare in this file if i18n applies.
-- Logging: structured templates, never interpolated strings. Never log secrets, full request bodies on auth endpoints, or PII.
-
-## Verification expectation
-
-After meaningful code changes:
-
-1. Run the project's test command (see `## Runtime` below).
-2. Update `verification.md` if behavior in scope of an acceptance criterion changed.
-3. Never declare a task done without the relevant test command being green.
-
-## Discovery hints
-
-- Build / test / run-locally → `README.md`.
-- Architectural decisions → `docs/architecture/decision-log.md` (created on first decision).
-- Open work → `tasks.md` + `verification.md`.
-- Ralph mechanics → `docs/ralph-loop.md`.
-- GitHub flow → `docs/github-setup.md` (if applicable).
-
-## Plan-first heuristic
-
-For anything touching **>2 files** or modifying core abstractions, **propose a plan before writing code**. Wait for confirmation. Small isolated edits don't need this.
-
-## Clarification behavior
-
-If requirements are unclear, ask 1–8 focused questions before proceeding. Always ask if in doubt — never make unfounded assumptions. Bubble up unanswered questions rather than guessing.
-
-If the task is clear, proceed without unnecessary questions.
-
----
-
-## Runtime
-
-<!-- Runtime-specific snippet is appended here by /init-project from templates/runtimes/{{RUNTIME}}.md -->
+Project-specific forbidden patterns (win over everything except safety)

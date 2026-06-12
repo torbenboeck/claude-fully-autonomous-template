@@ -1,19 +1,47 @@
 # BOOTSTRAP — read this first
 
-You are Claude Code, running in a freshly-cloned **claude-automation-template** project.
+You are Claude Code in a project bootstrapped from **claude-fully-autonomous-template**.
 
-**This project has not been initialized yet.** The presence of `BOOTSTRAP.md` and the `templates/` folder is the signal.
+This template runs **fully autonomously, local-only by default** (GitHub is an explicit
+opt-in), gated by an adversarial **review on the codebase** and protected by **in-repo
+fail-closed hooks**.
 
-## What to do
+## Two ways to initialize a fresh copy
 
-Tell the user (in the user's preferred language; default English):
+1. **Interview (recommended):** run `/init-project`. It interviews the user (name, kind:
+   app/game, runtime, tests, hosting, Ralph, forbidden patterns, goal), then renders
+   `CLAUDE.md`, `plan.md`, `tasks.md`, `verification.md`, `README.md` deterministically
+   via `scripts/render-init.ps1` and cleans up the template scaffolding.
+2. **Manual (quick path):** edit the EDIT-ME blocks in `CLAUDE.md` and fill
+   `plan.md`/`tasks.md`/`verification.md` from `templates/`. Offer `/plan` to help.
 
-> This is a fresh template. To set it up I need to run a short interview (3–5 minutes) that pins down runtime, GitHub vs. local, test strategy, and forbidden patterns — so we can stop discussing ambiguities and start building. Type `/init-project` when ready.
+If this looks like a fresh copy (EDIT-ME placeholders present and no
+`.claude/state/initialized.json`), tell the user and offer path 1.
 
-Do **not** proceed with any other work until `/init-project` has been run and `.claude/state/initialized.json` exists.
+## Before any unattended run
 
-## Why this exists
+Ensure the safety net is live: `bash scripts/smoke-perms.sh` must pass. Under
+`--dangerously-skip-permissions` only the PreToolUse hooks protect the repo.
 
-`CLAUDE.md` is passive context — it cannot ask questions on its own. `BOOTSTRAP.md` is the single file Claude is asked to read first to detect "uninitialized" state and steer the user into the interview.
+## Building a game?
 
-After `/init-project` completes, this file is deleted automatically.
+This template includes a **generic, any-game track** (2D or 3D, engine-agnostic). Two
+reads before you start: `docs/engine-selection.md` (pick an engine a Ralph loop can verify
+headlessly) and `docs/asset-pipeline.md` (style lives in `art/style.md`, assets in
+`art/assets.json`, gated by `scripts/validate-assets.mjs`). `docs/worked-example.md` shows
+the whole flow end to end.
+
+## The loop
+
+`/plan` → `/ship <task>` or `/ralph` → `/verify` → `/deploy`. State lives in files and
+git, not in context. If the spec is unclear or silent: **make a logged provisional
+decision and continue** (see the Clarification & escalation policy in `CLAUDE.md`);
+escalate only genuine product/values calls that are costly to reverse. Explicit `[OPEN]`
+markers are always the user's call.
+
+## Safety reminders
+
+- Local-only by default: never add a remote or push unless the project was initialized
+  with `GIT_HOST=github` (then plain push is allowed; force-push never is).
+- Stay in the repo: no out-of-repo writes, no secrets, no pipe-to-shell, no `sudo`.
+- Never commit red or without an adversarial-review `VERDICT: PASS`.

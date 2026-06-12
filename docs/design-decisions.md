@@ -1,131 +1,128 @@
-# Design decisions -- claude-automation-template
+# Design decisions — claude-fully-autonomous-template
 
-This file documents *why* the template is the way it is. It is **template-scoped**: `/init-project` deletes it from rendered projects (the rendered project's `docs/architecture/decision-log.md` is what survives). Update this when you change the template itself.
+Why this template is the way it is. In 2026 it absorbed the gated
+`claude-automation-template` (interview bootstrap, GitHub opt-in) and the games variant
+(game track). The north star is unchanged: **maximum autonomy, minimum blast radius —
+local-only by default, GitHub by explicit opt-in.**
 
-## D-001 -- `/init-project` is the entry point, not CLAUDE.md
+## D-001 — Local git only by default; GitHub as interview opt-in
+**Chosen:** the default flow is local. Reviews run on the codebase, `/ship` commits
+locally, `/deploy` writes a runnable folder. No remote, no PRs by default; `/init-project`
+can opt a project into GitHub (plain push allowed, force-push never; CI scaffolded when
+tests warrant it).
+**Why:** the project owner wants to start without GitHub and let the agent work
+freely but safely in one directory. Local git still gives the two things that matter
+— a **diff for the reviewer** and **per-task commits for rollback** (`git revert`).
+**Cost:** no cloud CI as a second gate; mitigated by the local suite + Codex gate.
 
-**Considered alternatives:**
-- A "first-run protocol" inside `CLAUDE.md` ("if `state.json` doesn't exist, run the interview").
-- A `BOOTSTRAP.md` the user reads themselves.
+## D-002 — Codex adversarial review on the codebase, not on PRs
+**Chosen:** `scripts/codex-review.sh` captures the working-tree/local diff, sends it to
+a read-only Codex reviewer, and enforces a deterministic `VERDICT: PASS/FAIL`. `/ship`
+gates the local commit on PASS.
+**Why:** the valuable part of PR review is an **independent reviewer in a fresh
+context**; you get that from the local diff without a remote. Keeps the no-GitHub
+constraint while preserving adversarial backpressure.
+**Cost:** you must wire `CODEX_REVIEW_CMD` to your Codex tool (see
+`codex-review-setup.md`).
 
-**Chosen:** A slash command (`/init-project`) is the primary entry point. `BOOTSTRAP.md` exists as a passive sign-post that Claude reads and steers from. CLAUDE.md has a brief mention of the protocol as a safety net.
+## D-003 — Self-contained, fail-closed hooks (not a global ~/.claude harness)
+**Chosen:** ship `.claude/hooks/{_lib,pre_tool_bash,pre_tool_write}.sh` inside the repo
+and wire them in `settings.json` under `hooks.PreToolUse`.
+**Why:** under `--dangerously-skip-permissions` (which Ralph/ship use) the settings
+deny/ask rules are **bypassed**; only hooks fire. The gated template relied on a
+**global** harness for this. For a *fully autonomous, portable* template the safety net
+must travel **with the repo** so a fresh clone is safe out of the box.
+**Cost:** the hooks require `bash` (Git Bash/WSL on Windows). `smoke-perms.sh` verifies
+they're wired before any unattended run.
 
-**Why:** CLAUDE.md is passive context -- Claude doesn't execute it. Relying on "Claude reads CLAUDE.md and follows the if-not-initialized branch" is disciplinarian, not mechanical. A slash command is a mechanical trigger. Slash commands also surface in `/help` so the user can find it.
+## D-004 — Strict ("stram") sandbox posture
+**Chosen:** deny destructive/exfiltrating/escaping operations; `ask` on the
+borderline (`rm -rf *`, hard reset, rebase, `npx cap`); keep the agent in-repo; no
+network writes. Recommend running inside a container/VM for unsupervised work.
+**Why:** the run is unattended — the cost of a mistake is high, the cost of an extra
+stop is low. Matches Anthropic's auto-mode + sandboxing guidance.
+**Cost:** a sharp spec is required, or the agent stops to ask (by design).
 
-## D-002 -- Template ships as a separate repo, not a slash command in `~/.claude/`
+## D-005 — Copy-and-go AND interview-and-render (superseded 2026-06-12)
+**Originally chosen:** copy-and-go only; the interview machinery was removed.
+**Superseded by the consolidation:** `/init-project` + `render-init.ps1` are back as the
+**recommended** path, with copy-and-go (EDIT-ME blocks) retained as the quick manual path.
+The interview now renders the same provisional-decision-first operating contract used
+everywhere in this template, and the renderer deletes the scaffolding from the rendered
+project, so "scaffolding noise" no longer leaks into fresh agent sessions.
+**Cost:** two onboarding paths to keep coherent; mitigated by `scripts/test-template.ps1`
+(template self-test) and this decision log.
 
-**Considered alternatives:**
-- Put `/init-project` in `~/.claude/commands/` and have it create the new project files from inline templates.
-- Use a `claude-project-init` npm package or similar.
+## D-006 — `/deploy` produces a runnable folder, not a release PR
+**Chosen:** `/deploy <bump>` bumps the version, builds (tests gate the build), and
+writes `deploy/<version>/` + `deploy/latest/` (prefer a plain copy). No PR.
+**Why:** the owner's primary target is "a folder I can run from". A plain copy avoids
+the Windows junction/symlink-staged-as-`120000` hazard entirely.
+**Cost:** larger repo if `deploy/` is committed; stage explicit paths only.
 
-**Chosen:** A real folder template that gets cloned via `new-from-template.ps1`.
+## D-007 — `verification.md` last-line `DONE` is the loop exit signal (kept)
+Unchanged from the gated template: trivially testable, self-documenting, hard to trip by
+accident (`/verify` removes stale DONE before re-evaluating).
 
-**Why:**
-- Easier to read and modify -- the templates are real files in a folder, not strings inside a markdown script.
-- Each new project gets a clean fork point -- the template can evolve without breaking already-bootstrapped projects.
-- `new-from-template.ps1` records the template's commit hash so you can later check "what version of the template did this project start from".
+## D-008 — Determinism is a first-class spec requirement (encouraged)
+**Chosen:** the template's docs push for pure, seed-driven cores wherever feasible.
+**Why:** deterministic systems let acceptance criteria assert **exact** outcomes and
+keep adversarial reviews free of flakiness (e.g. a seed-driven game engine verified by a BFS oracle).
 
-## D-003 -- Forwards-compatibility with global `~/.claude/`
+## Inherited, unchanged
+Ralph mechanics (`ralph-loop.md`), `/verify` schema, `/plan` and `/status`, the
+"escalate on spec/design questions and user contradictions" rules, and positive
+invariant formulation — all carried over from the gated template's hard-won lessons.
 
-**Chosen:** Template assumes a global harness exists (`pre_tool_bash.sh`, `pre_tool_write.sh`, `_lib.sh`, slash commands). Template's `.claude/` only contains project-scoped additions.
+## Open questions
+- A PowerShell port of the hooks (currently bash) for non-bash Windows setups.
+- An optional one-command container runner for fully isolated unattended runs.
 
-**Why:**
-- DRY -- no duplication of cross-project rules.
-- The global harness can evolve without breaking existing projects.
-- Project-scoped `.claude/settings.json` only declares project-specific deny/ask (force-push, etc.).
+## D-009 — Escalation economy: 5 cycles, decide-and-log, defer-to-backlog, narrow escalation
+**Chosen:** the worker runs up to ~5 fix+re-review cycles; decides trivial/under-determined
+calls itself (logged to `docs/decisions.md`); defers non-critical dead-ends to
+`docs/backlog.md` and continues; escalates to the human (`## NEEDS-HUMAN`) only when
+genuinely blocked AND consequential/irreversible, or when it blocks other tasks.
+**Why:** the first real run escalated on trivia (a colour shade) and stopped after a single
+cycle — both destroy hands-off value. One cycle is too few (re-reviews surface new distinct
+findings); aesthetic/under-determined choices are not the user's to adjudicate every time;
+non-critical dead-ends shouldn't halt a long run. Critical correctness/safety is still never
+deferred. Encoded in `run-supervised.sh` (worker + supervisor prompts), `/ship`, `CLAUDE.md`.
 
-**Cost:** Templates aren't portable to machines without the global harness. Mitigation: documented in `README.md`. If portability matters later, add a `--standalone` flag to `new-from-template.ps1`.
+## D-010 — Safety hooks match the file_path, not the payload content
+**Chosen:** `pre_tool_write.sh` extracts the `file_path` and matches secret/`.git` rules
+against the path only (plus out-of-repo containment).
+**Why:** scanning the whole tool payload (path + content) for secret tokens false-fired on
+ordinary source — `e.key`, `import.meta.env` tripped the `.key`/`.env` patterns and blocked
+legitimate writes mid-run. Path-only matching keeps the secret-file and repo-escape
+protections while removing the content false positives.
 
-## D-004 -- `verification.md`'s last non-empty line is the literal `DONE`
+## D-011 — Review must include untracked files; transient review outages are retried, not FAIL
+**Chosen:** `codex-review.sh` sends the tracked diff **plus** the contents of untracked files;
+a review that cannot return a verdict (e.g. shared-quota outage) is treated as retry/escalate,
+never as PASS.
+**Why:** `git diff` omits new files, so reviews of scaffolding falsely reported "missing
+module." And the review tool can share an account quota with other AI usage (image
+generation), so "couldn't run" must be distinguished from FAIL.
 
-**Chosen:** The Ralph exit signal is "the **last non-empty line** of `verification.md` is exactly `DONE`". No timestamp, no emoji, no "DONE!".
+## D-012 — Unbuildable-in-environment targets: config-only slice + waived `⏸`, never faked green
+**Chosen:** when a task's acceptance cannot be honestly verified in the run environment
+(e.g. a mobile build where iOS needs macOS/Xcode/CocoaPods, Android needs a JDK + SDK, and the host was Windows
+with none), split it — ship a typechecked **config-only** slice (deps + `capacitor.config.ts`)
+now, document the native build/sync as a manual step on the proper host, mark that one
+acceptance row an explicit waived `⏸`, and reorder the queue so environment-independent
+deliverables (the runnable web folder, T-019/T-021) ship first.
+**Why:** committing unbuilt/unverified `android/`+`ios/` native trees is high blast-radius and
+violates "never proceed red / report outcomes faithfully." The config-only slice is reversible
+and low-risk, and unblocks the primary v1 artifact without waiting on a native toolchain. This
+was the one human escalation of the run (decision A+B).
 
-**Why:**
-- Trivially testable in any shell (`awk 'NF{line=$0} END{print line}'` or PowerShell equivalent).
-- Self-documenting -- when the file ends with DONE, the project is verified-complete.
-- Hard to accidentally trigger -- Claude doesn't write "DONE" lightly because the convention is exclusively the verify-pass signal.
-
-**Why "last non-empty line" and not just "anywhere in the file":** earlier `grep -q "^DONE$"` was too loose -- a stale DONE from an old run summary block would exit the loop prematurely. The last-line check matches the documented contract.
-
-**Pitfall:** If `/verify` is buggy and writes `DONE` while criteria fail, Ralph exits prematurely. Mitigation: `/verify` removes any existing `DONE` line before re-evaluating; only writes a new one if all green.
-
-## D-005 -- Idempotent injection in vanilla-html runtime
-
-Borrowed from `i-a-number`. When a builder script regenerates parts of an HTML file:
-
-- Use anchor comments (`<!-- @@ENGINE_START@@ -->` / `<!-- @@ENGINE_END@@ -->`).
-- The injection function (`replaceRegion`) finds and replaces the whole region.
-- One-shot placeholders (regex-once) are forbidden -- they break on re-run.
-
-**Why:** Single-file HTML projects often need code-generation passes. Without idempotent injection, the second run silently leaves the file in a broken state.
-
-## D-006 -- PAT env-var naming includes project prefix
-
-**Chosen:** `<PROJECT_UPPER>_GITHUB_PAT` rather than `GITHUB_PAT`.
-
-**Why:**
-- Multiple vibe-projects coexist; each needs its own PAT scoped to its own repo.
-- One PAT leak doesn't compromise others.
-- `gh auth status` still works at the user level, so `gh` CLI is unaffected -- the env var is exclusively for the MCP server's `${...}` substitution.
-
-## D-007 -- Multi-runtime via interview, not via flags
-
-**Considered alternatives:**
-- One template per runtime (`claude-automation-template-node`, `-dotnet`, etc.).
-- `new-from-template.ps1 --runtime=node` flag.
-
-**Chosen:** Single template, interview asks for runtime.
-
-**Why:** Most of the harness is runtime-agnostic. The only runtime-specific parts are the `templates/runtimes/<name>.md` snippet and a few `.gitignore` lines. Splitting into N templates would mean N copies of the slash commands, scripts, docs -- high maintenance cost for low benefit.
-
-**Cost:** Template is slightly larger and has dead snippets per project. Mitigation: post-init cleanup deletes `templates/` entirely.
-
-## D-008 -- Free-text questions get a confirmation echo
-
-The interview uses `AskUserQuestion` which is multiple-choice plus "Other". For Q2 (description), Q8 (forbidden patterns), Q9 (goal), the user picks "Other" and types. The slash command then paraphrases the input back before storing it.
-
-**Why:** People mistype. The confirmation step catches it.
-
-## D-009 -- `/init-project` deletes itself on completion
-
-After successful rendering, `render-init.ps1` removes `/init-project`, `templates/`, `BOOTSTRAP.md`, `docs/interview-questions.md`, `docs/design-decisions.md`, `scripts/render-init.ps1`, `scripts/new-from-template.ps1` from the rendered project. They served their purpose.
-
-**Why:** Rendered projects should look like *projects*, not like a half-rendered template. Leftover scaffolding is noise that confuses both humans and future Claude sessions reading the project.
-
-**Cost:** Cannot easily re-run init on the same project. Mitigation: `new-from-template.ps1` is cheap -- start fresh if you need to.
-
-## D-010 -- Opt-in MCP, not always-on
-
-**Chosen:** Ask explicitly at interview (Q6b). Default depends on user -- no automatic.
-
-**Why:** GitHub MCP requires Docker Desktop running. For a quick vibe-project you may not want that overhead. Letting the user opt in keeps the template lightweight while still making the upgrade path one-click later.
-
-## D-011 -- Render is a deterministic PowerShell script, not a markdown instruction
-
-**Considered alternatives:**
-- `/init-project` does all rendering itself (the original v1 approach -- Claude reads templates, substitutes, writes files).
-- Use a Python or Node script.
-
-**Chosen:** `scripts/render-init.ps1` does the rendering. `/init-project` does the interview only and writes `.claude/state/init-answers.json`, then invokes the script.
-
-**Why:**
-- **Atomicity.** The script renders to a `.claude/state/init-stage/` directory, validates no leftover `{{...}}` placeholders and that JSON files parse, then atomically moves files into the project root. Claude's markdown instructions can't enforce "abort before partial write" reliably.
-- **Reproducibility.** A script makes the same output for the same answers. Claude's freelance interpretation does not.
-- **Testability.** `scripts/test-template.ps1` calls the renderer against synthetic answers -- regressions get caught automatically.
-- **PowerShell over bash.** Primary user is on Windows; PowerShell Core runs cross-platform anyway.
-
-**Cost:** One more file to maintain. Worth it.
-
-## D-012 -- `PAT_ENV_REF` is a derived var, not a wrapped placeholder
-
-The `.mcp.json` template needs to emit `"${MY_APP_GITHUB_PAT}"` for the MCP server's env-var substitution. The naive way is to write `"${{{PAT_ENV_VAR}}}"` in the template and let substitution produce the right thing. But `{{X}}`-style placeholder replacement on a string like `${{{X}}}` consumes one brace pair on each boundary, yielding `${VALUE}` -- which looks correct but breaks JSON when the value contains internal braces, and breaks the template author's mental model.
-
-**Chosen:** The renderer derives a separate `PAT_ENV_REF` var equal to the full `${VALUE}` string. The template writes `"{{PAT_ENV_REF}}"` -- one placeholder, no nested braces, unambiguous.
-
-**Why:** Caught by the smoke test before shipping. The fix is documented here so the next refactor doesn't reintroduce the brace-wrapping pattern.
-
-## Open template-level questions
-
-- **License file generation.** `public` repo visibility doesn't auto-create `LICENSE`.
-- **Re-init flow.** No clean way to update an already-initialized project to a newer template version.
-- **A `render-init.sh` companion.** Currently PowerShell-only.
+## D-013 — The `DONE` exit rule must explicitly permit the table's waived skips
+**Chosen:** define the loop exit signal as the `/verify` skill does — **0 failures + every
+criterion ✅ _or_ an explicitly-listed acceptable skip (`⏸`)** — and keep that prose in sync
+with `verification.md` whenever a criterion is waived. Build-time configs obey the same i18n/
+token invariants as runtime UI (`appName`/manifest `name` derive from the default-locale i18n
+source, not literals).
+**Why:** a "DONE = every criterion passes" rule silently contradicts a deliberately waived
+`⏸` row; Codex flagged the gap as a real contract bug (T-021), not trivia. Fixing the rule
+(not waiving the finding) keeps the exit signal trustworthy.

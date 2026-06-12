@@ -12,7 +12,7 @@
 
 ## Phases
 
-1. **Phase 1 — Bootstrap.** Scaffolding, smoke tests pass, repo published (if GitHub).
+1. **Phase 1 — Bootstrap.** Scaffolding; smoke tests pass; local git initialised.
 2. **Phase 2 — Vertical slice.** Smallest possible end-to-end demo.
 3. **Phase 3 — Acceptance.** Tighten until `verification.md` ends with `DONE`.
 

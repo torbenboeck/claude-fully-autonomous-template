@@ -24,7 +24,7 @@ If the file doesn't have a table matching this header, **refuse** and tell the u
 
 ## Procedure
 
-1. Confirm `.claude/state/initialized.json` exists. If not, refuse.
+1. Confirm `verification.md` exists in the project root. If not, refuse and tell the user to create it (re-run `/init-project`, or copy from the source template repo's `templates/`).
 2. Read `verification.md`. Locate the table. If the header doesn't match the schema above, refuse.
 3. For each row:
    - If `Check` is `manual`: ask the user via AskUserQuestion (pass / fail / skip). Default: skip.

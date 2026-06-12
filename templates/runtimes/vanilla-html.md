@@ -1,11 +1,14 @@
 ### Vanilla HTML (single-file)
 
-**No bootstrap.** Double-click `index.html` to run.
+**Bootstrap:**
+```
+# nothing to install — double-click index.html to run
+```
 
 **Recommended structure:**
 - Everything inline: `<style>` + `<script>` + content in one HTML file.
 - Optional: companion `.md` dictionary files if i18n applies.
-- Optional: `tests/` folder with Node-based unit + Playwright e2e (see `i-a-number` for a template).
+- Optional: `tests/` folder with Node-based unit + Playwright e2e (the `bunnys-*-quest` projects are the reference pattern: DOM-free engine between `@@ENGINE_START@@`/`@@ENGINE_END@@` anchors, extracted by unit tests; e2e drives the built HTML).
 
 **Test command:** `cd tests && node --test` (if tests exist; otherwise this runtime is verification-by-eye)
 

@@ -20,8 +20,10 @@ This project ships with a Claude harness ready out of the box:
 - `/status` — current progress against `tasks.md` and `verification.md`.
 - `/verify` — run acceptance checks, mark `DONE` if all green.
 - `/ralph` — start the autonomous Ralph loop (if enabled).
+- `/ship <task>` — implement → adversarial review → commit on PASS.
+- `/deploy <bump>` — build a runnable, versioned `deploy/` folder.
 
-The harness assumes a global `~/.claude/` set up with cross-project hooks and slash commands. See the `claude-automation-template` source for what's expected.
+The safety net is **in-repo**: `.claude/hooks/` are fail-closed PreToolUse hooks that fire even under `--dangerously-skip-permissions`. Prove they're live with `bash scripts/smoke-perms.sh` before any unattended run.
 
 ## Goal
 

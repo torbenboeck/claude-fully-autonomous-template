@@ -18,6 +18,15 @@ This is the single source of truth for what `/init-project` asks. The slash comm
 **Format:** 1-3 sentences, English. Confirmation step: paraphrase back before storing.
 **Options:** open text via "Other".
 
+## Q2b -- Project kind (app or game)
+
+**Header:** Project kind
+**Stored as:** `PROJECT_KIND`
+**Why:** if `game`, the renderer stages `art/style.md` + `art/assets.json` from `templates/art/`, and the game-track docs (`docs/engine-selection.md`, `docs/asset-pipeline.md`, `docs/worked-example.md`) plus `scripts/gen-image.*` and `scripts/validate-assets.mjs` stay in the project. If `app`, those game-only files are removed and the GAME-SECTION is stripped from `CLAUDE.md`.
+**Options:**
+- `app` (default) -- service, CLI, library, site; no asset pipeline
+- `game` -- keeps the engine-selection + asset-pipeline track (read `docs/engine-selection.md` before picking the runtime in Q3)
+
 ## Q3 -- Primary runtime
 
 **Header:** Runtime
@@ -27,7 +36,8 @@ This is the single source of truth for what `/init-project` asks. The slash comm
 - `node` -- Node.js 22+ projects (single scripts, multi-file packages, Playwright e2e)
 - `dotnet` -- .NET 10 LTS projects (web, console, library)
 - `python` -- Python 3.12+ projects (CLI, data, services)
-- `vanilla-html` -- single-file HTML/JS (i-a-number style)
+- `vanilla-html` -- single-file HTML/JS (the bunnys-*-quest pattern; strong fit for small 2D games)
+- `godot` -- Godot 4 projects (headless-verifiable via `godot --headless`; see `docs/engine-selection.md`)
 - `other` -- leave runtime undeclared; the user fills `## Runtime` in `CLAUDE.md` manually
 
 ## Q4 -- Test strategy
@@ -61,10 +71,10 @@ This is the single source of truth for what `/init-project` asks. The slash comm
 
 **Header:** GitHub MCP
 **Stored as:** `USE_GITHUB_MCP`
-**Why:** scaffolds `.mcp.json` with a Docker-based read-only MCP, plus ADR-002 documenting the trust model.
+**Why:** scaffolds `.mcp.json` with a Docker-based read-only MCP, plus a decision log whose ADR-003 documents the trust model.
 **Options:**
-- `yes` -- scaffold `.mcp.json` and ADR-002 now. Requires Docker Desktop running.
-- `no` -- defer; can be added later by copying `templates/.mcp.json.template` manually.
+- `yes` -- scaffold `.mcp.json` and the decision log now (ADR-003 documents the read-only MCP trust model). Requires Docker Desktop running.
+- `no` -- defer; can be added later by copying `.mcp.json.template` from the source template repo.
 
 ## Q7 -- Use Ralph loop autonomously?
 
@@ -93,12 +103,25 @@ This is the single source of truth for what `/init-project` asks. The slash comm
 **Format:** one sentence describing what "done" means. Confirmation step: paraphrase back.
 **Options:** open text via "Other".
 
+
+## Q10 -- RETIRED (ship/deploy workflow)
+
+`/ship` and `/deploy` are core to this template's review-gated flow and are kept in
+**every** rendered project: they are host-agnostic (adversarial review on the codebase;
+local commit / folder artifact on PASS). The old Q10 (`SHIP_DEPLOY_MODE`) gated them on
+GitHub+CI, which inverted their purpose. **Do not ask it.** The renderer still accepts the
+key for backward compatibility and records it in `initialized.json`, but it no longer
+removes any commands.
+
 ## Order and dependencies
 
-Ask in numerical order. The dependencies are:
+Ask in numerical order (Q2b directly after Q2). The dependencies are:
 
 - Q6a, Q6b only asked if Q5 = github
+- Q10 is retired (see above) -- never asked
 - Q8 and Q9 are free-text -- paraphrase back before storing
+- If Q2b = game, mention `docs/engine-selection.md` before asking Q3 (runtime choice should
+  be informed by headless-verifiability)
 
 ## Free-text handling with AskUserQuestion
 

@@ -2,6 +2,12 @@
 
 You picked "other" at init time. The template made no runtime-specific scaffolding decisions.
 
+> **Building a game?** Read `docs/engine-selection.md` first — it covers which engine
+> shines for which game type and, crucially, whether a Ralph loop can verify it headlessly.
+> For Godot specifically there's a ready snippet at `templates/runtimes/godot.md` (in the
+> source template repo — pick `godot` at init time to get it automatically).
+> Whatever engine you pick, the test command below MUST run without a display.
+
 **Before doing significant work, fill out:**
 
 - **Bootstrap command(s)** -- what's needed to go from clean clone to runnable code?

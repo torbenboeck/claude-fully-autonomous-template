@@ -4,7 +4,7 @@ description: Run the project-initialization interview, hand off to render-init.p
 
 # /init-project — interview + deterministic render
 
-You are about to convert a freshly-cloned `claude-automation-template` into a real project. Your job is **the interview**. The actual template rendering is done by `scripts/render-init.ps1` — a deterministic PowerShell script that you invoke after the interview completes. This split exists because Claude is good at asking questions but bad at atomic file operations; the script gets the latter right by construction.
+You are about to convert a freshly-cloned `claude-fully-autonomous-template` into a real project. Your job is **the interview**. The actual template rendering is done by `scripts/render-init.ps1` — a deterministic PowerShell script that you invoke after the interview completes. This split exists because Claude is good at asking questions but bad at atomic file operations; the script gets the latter right by construction.
 
 ## Preconditions
 
@@ -20,7 +20,8 @@ Use `docs/interview-questions.md` as the canonical list. Summary:
 |---|---|---|---|
 | 1 | Project name (kebab-case) | `PROJECT_NAME` | Validates `^[a-z][a-z0-9-]{1,}[a-z0-9]$` |
 | 2 | One-paragraph description | `PROJECT_DESCRIPTION` | 1-3 sentences, paraphrase back |
-| 3 | Primary runtime | `RUNTIME` | `node` / `dotnet` / `python` / `vanilla-html` / `other` |
+| 2b | App or game? | `PROJECT_KIND` | `app` (default) / `game` — game keeps the engine/asset track |
+| 3 | Primary runtime | `RUNTIME` | `node` / `dotnet` / `python` / `vanilla-html` / `godot` / `other` |
 | 4 | Test strategy | `TEST_STRATEGY` | `framework-with-CI` / `framework-no-CI` / `no-tests-vibe` |
 | 5 | GitHub or local-only? | `GIT_HOST` | `github` / `local` |
 | 6a | (if github) Repo visibility | `REPO_VISIBILITY` | `private` / `public` |
@@ -35,6 +36,7 @@ Use `docs/interview-questions.md` as the canonical list. Summary:
 - Paraphrase back the typed text for Q2, Q8, Q9 before storing — catches mistypes.
 - If `RUNTIME = other`, warn the user that bootstrap is on them and CI/runtime quickstart will be a TODO stub.
 - If `GIT_HOST = local`, skip Q6a and Q6b entirely. Do not put their keys in the JSON.
+- Q10 (ship/deploy mode) is retired -- `/ship` and `/deploy` are kept in every project; do not ask.
 
 ## After the interview — write the answers file
 
@@ -44,7 +46,8 @@ Write the collected answers to `.claude/state/init-answers.json` (create the fol
 {
   "PROJECT_NAME":        "...",
   "PROJECT_DESCRIPTION": "...",
-  "RUNTIME":             "node | dotnet | python | vanilla-html | other",
+  "PROJECT_KIND":        "app | game",
+  "RUNTIME":             "node | dotnet | python | vanilla-html | godot | other",
   "TEST_STRATEGY":       "framework-with-CI | framework-no-CI | no-tests-vibe",
   "GIT_HOST":            "github | local",
   "REPO_VISIBILITY":     "private | public",
@@ -71,11 +74,13 @@ The script handles:
 - Rendering all templates into a `.claude/state/init-stage/` directory.
 - Validating no leftover `{{...}}` placeholders and that any rendered JSON parses.
 - Atomically moving the staged files into the project root.
-- Conditional renders: `.mcp.json` + `docs/architecture/decision-log.md` if `USE_GITHUB_MCP=yes`; `.github/workflows/ci.yml` if `TEST_STRATEGY=framework-with-CI` AND `GIT_HOST=github`.
+- Conditional renders: `.mcp.json` + `docs/architecture/decision-log.md` if `USE_GITHUB_MCP=yes`; `.github/workflows/ci.yml` if `TEST_STRATEGY=framework-with-CI` AND `GIT_HOST=github`; `art/style.md` + `art/assets.json` if `PROJECT_KIND=game`.
+- Game/app track: `PROJECT_KIND=app` removes the game-only files (`docs/engine-selection.md`, `docs/asset-pipeline.md`, `docs/worked-example.md`, `scripts/gen-image.*`, `scripts/validate-assets.mjs`, `examples/`) and strips the GAME-SECTION from `CLAUDE.md`.
+- Hosting sections: exactly one of LOCALONLY-SECTION / GITHUB-SECTION survives in `CLAUDE.md`; for `GIT_HOST=github` the plain-`git push` block in `.claude/hooks/pre_tool_bash.sh` is relaxed (force-push stays blocked).
 - Appending the runtime snippet to `CLAUDE.md`.
 - Building a runtime-aware `.gitignore` (runtime snippet is the single source of truth — no commented blocks to uncomment).
 - If `USE_RALPH=no`: removing `scripts/ralph.{sh,ps1}`, `.claude/commands/ralph.md`, and the RALPH section from `CLAUDE.md`.
-- Cleanup: removing `BOOTSTRAP.md`, `templates/`, `docs/interview-questions.md`, `docs/design-decisions.md`, `.claude/commands/init-project.md`, `scripts/render-init.ps1`, `scripts/new-from-template.ps1`, and the answers JSON.
+- Cleanup: removing `BOOTSTRAP.md`, `templates/`, `docs/interview-questions.md`, `docs/design-decisions.md`, `.claude/commands/init-project.md`, `scripts/render-init.ps1`, `scripts/new-from-template.ps1`, `scripts/test-template.ps1`, and the answers JSON.
 - Writing `.claude/state/initialized.json`.
 
 **If the script exits non-zero, stop.** The script aborts before touching the project root if anything fails validation, so a non-zero exit means the project is still in template state. Report the script's stderr verbatim to the user.
@@ -87,7 +92,7 @@ Run these in order:
 ```bash
 git init -b main
 git add .
-git commit -m "chore: initialize from claude-automation-template"
+git commit -m "chore: initialize from claude-fully-autonomous-template"
 ```
 
 If git operations fail (e.g. user already has commits), report and ask before continuing — do not silently retry.

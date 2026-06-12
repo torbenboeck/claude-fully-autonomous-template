@@ -1,0 +1,28 @@
+# Art direction — {{PROJECT_NAME}}
+
+> Copy this to `art/style.md` and fill it in **from your spec's art-direction section**.
+> `scripts/gen-image.mjs` reads this file verbatim and prepends it to every prompt, so the
+> whole asset set stays visually consistent. This is the ONE place the game's look lives —
+> the generator itself is genre-neutral.
+>
+> Keep it concrete and bounded. The model follows positive, specific direction far better
+> than vague adjectives. Delete this quote block once filled in.
+
+## Medium & rendering
+<!-- e.g. "Crisp 2D pixel art, 32x32 grid, no anti-aliasing." OR "Soft hand-painted 2D."
+     OR "Stylised low-poly 3D, flat shading." Be explicit — this anchors everything. -->
+
+## Palette
+<!-- Name the palette. e.g. "Restricted 16-colour palette: <list>." A constrained palette
+     is the single biggest driver of a coherent set. State what to AVOID too
+     (e.g. "no neon, no pure white, no harsh contrast"). -->
+
+## Shapes, line & mood
+<!-- e.g. "Rounded friendly shapes, consistent 2px outline, warm and cheerful." -->
+
+## Consistency rules (apply to every asset)
+<!-- e.g. "Consistent line weight across the set. Readable at small sizes. Single light
+     source, top-left. Centered subject on transparent background for sprites." -->
+
+## Negative constraints
+<!-- What must NEVER appear. e.g. "No text/letters in images. No photorealism. No gore." -->

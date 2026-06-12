@@ -1,7 +1,5 @@
-# Cross-runtime gitignore. render-init.ps1 appends runtime-specific rules at
-# init time by parsing the `**.gitignore additions:**` block from the chosen
-# templates/runtimes/<runtime>.md. Do NOT add runtime-specific rules here --
-# they belong in the runtime snippet (single source of truth).
+# Cross-runtime gitignore. Append your runtime's rules from templates/runtimes/<runtime>.md
+# (each snippet has a `**.gitignore additions:**` block).
 
 # OS
 .DS_Store
@@ -23,8 +21,7 @@ desktop.ini
 *.pem
 *.key
 
-# Claude state -- initialized.json + template-source.json are OK to commit,
-# transient stage/runs/cache/answers are not
+# Claude transient state (runs/cache) is not committed; reviews ARE useful to keep
 .claude/state/runs/
 .claude/state/cache/
 .claude/state/init-stage/

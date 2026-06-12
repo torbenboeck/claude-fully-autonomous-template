@@ -56,7 +56,7 @@ $projectUpper = ($ProjectName -replace '-', '_').ToUpperInvariant()
 $envVarName   = "${projectUpper}_GITHUB_PAT"
 
 Write-Host ""
-Write-Host "=== claude-automation-template -- GitHub setup ===" -ForegroundColor Cyan
+Write-Host "=== claude-fully-autonomous-template -- GitHub setup ===" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Project:        $ProjectName"
 Write-Host "Visibility:     $Visibility"
