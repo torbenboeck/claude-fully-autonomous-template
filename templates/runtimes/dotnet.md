@@ -17,9 +17,14 @@ Create `Directory.Build.props` at the repo root with:
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- SCA scanners (trivy et al.) resolve .NET dependencies through lockfiles.
+         Without these, the scan finds nothing and reports clean. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 </Project>
 ```
+
+Commit the generated `packages.lock.json` files -- see `docs/security-scanning.md`.
 
 Create `Directory.Packages.props` with `<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>` so package versions are pinned in one place.
 

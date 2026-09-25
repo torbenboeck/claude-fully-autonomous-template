@@ -11,10 +11,10 @@
     malformed JSON, scripts that won't parse, conditional renders that misfire.
 
     Test matrix:
-      Case A: node       + github + framework-with-CI + USE_GITHUB_MCP=yes + USE_RALPH=yes
+      Case A: node       + github + framework-with-CI + USE_RALPH=yes
       Case B: vanilla-html + local + no-tests-vibe + USE_RALPH=no
-      Case C: python     + github + framework-no-CI + USE_GITHUB_MCP=no + USE_RALPH=yes
-      Case D: dotnet     + github + framework-with-CI + USE_GITHUB_MCP=yes + USE_RALPH=yes
+      Case C: python     + github + framework-no-CI + USE_RALPH=yes (legacy USE_GITHUB_MCP ignored)
+      Case D: dotnet     + github + framework-with-CI + USE_RALPH=yes
 
 .EXAMPLE
     pwsh scripts/test-template.ps1
@@ -141,25 +141,15 @@ function Run-Case {
             Assert "GAME section stripped (app)" ($ckApp -notmatch 'Game track')
         }
 
-        # Conditional: .mcp.json
-        $expectMcp = ($Answers.GIT_HOST -eq 'github' -and $Answers.USE_GITHUB_MCP -eq 'yes')
-        if ($expectMcp) {
-            Assert ".mcp.json exists (USE_GITHUB_MCP=yes)" (Test-Path (Join-Path $caseDir '.mcp.json'))
-            $mcpOk = $false
-            $mcpParsed = $null
-            try { $mcpParsed = Get-Content -Raw (Join-Path $caseDir '.mcp.json') | ConvertFrom-Json; $mcpOk = $true } catch {}
-            Assert ".mcp.json parses as JSON" $mcpOk
-            if ($mcpOk -and $mcpParsed) {
-                $expectedSrv = "github_$(($Answers.PROJECT_NAME -replace '-', '_').ToLowerInvariant())"
-                $expectedPatRef = '${' + ($Answers.PROJECT_NAME -replace '-', '_').ToUpperInvariant() + '_GITHUB_PAT}'
-                $actualSrv = ($mcpParsed.mcpServers.PSObject.Properties | Select-Object -First 1).Name
-                Assert ".mcp.json server name = $expectedSrv" ($actualSrv -eq $expectedSrv) "got '$actualSrv'"
-                $actualPatRef = $mcpParsed.mcpServers.$actualSrv.env.GITHUB_PERSONAL_ACCESS_TOKEN
-                Assert ".mcp.json PAT env ref = $expectedPatRef" ($actualPatRef -eq $expectedPatRef) "got '$actualPatRef'"
-            }
-            Assert "decision-log.md exists" (Test-Path (Join-Path $caseDir 'docs\architecture\decision-log.md'))
+        # ADR-003: no MCP server is ever rendered, whatever the (legacy) answers say.
+        Assert ".mcp.json NOT created (ADR-003: no MCP server)" (-not (Test-Path (Join-Path $caseDir '.mcp.json')))
+        $ghHost = ($Answers.GIT_HOST -eq 'github')
+        if ($ghHost) {
+            Assert "decision-log.md exists (GIT_HOST=github)" (Test-Path (Join-Path $caseDir 'docs\architecture\decision-log.md'))
+            $ck = Get-Content -Raw (Join-Path $caseDir 'CLAUDE.md')
+            Assert "CLAUDE.md carries no PAT env ref" ($ck -notmatch '_GITHUB_PAT')
         } else {
-            Assert ".mcp.json NOT created (USE_GITHUB_MCP!=yes)" (-not (Test-Path (Join-Path $caseDir '.mcp.json')))
+            Assert "decision-log.md NOT created (GIT_HOST=local)" (-not (Test-Path (Join-Path $caseDir 'docs\architecture\decision-log.md')))
         }
 
         # Conditional: CI workflow
@@ -233,7 +223,7 @@ Run-Case -Name 'A-node-full' -Answers @{
     PROJECT_NAME = 'smoke-node'; PROJECT_DESCRIPTION = 'Smoke-test node project.'
     RUNTIME = 'node'; TEST_STRATEGY = 'framework-with-CI'
     GIT_HOST = 'github'; REPO_VISIBILITY = 'private'
-    USE_GITHUB_MCP = 'yes'; USE_RALPH = 'yes'
+    USE_RALPH = 'yes'
     FORBIDDEN_PATTERNS = '- No DB.'; PROJECT_GOAL = 'Ship a passing smoke test.'
 }
 
@@ -244,8 +234,9 @@ Run-Case -Name 'B-html-minimal' -Answers @{
     FORBIDDEN_PATTERNS = 'none'; PROJECT_GOAL = 'Open and look at it.'
 }
 
-Run-Case -Name 'C-python-no-mcp-no-ci' -Answers @{
-    PROJECT_NAME = 'smoke-py'; PROJECT_DESCRIPTION = 'Python, github no MCP, no CI.'
+# Case C deliberately keeps the retired USE_GITHUB_MCP key: the renderer must ignore it.
+Run-Case -Name 'C-python-legacy-answers-no-ci' -Answers @{
+    PROJECT_NAME = 'smoke-py'; PROJECT_DESCRIPTION = 'Python, github, legacy answers key, no CI.'
     RUNTIME = 'python'; TEST_STRATEGY = 'framework-no-CI'
     GIT_HOST = 'github'; REPO_VISIBILITY = 'public'
     USE_GITHUB_MCP = 'no'; USE_RALPH = 'yes'
@@ -261,11 +252,11 @@ Run-Case -Name 'E-godot-game-local' -Answers @{
     PROJECT_GOAL = 'Render a game-track project.'
 }
 
-Run-Case -Name 'D-dotnet-mcp' -Answers @{
+Run-Case -Name 'D-dotnet-github' -Answers @{
     PROJECT_NAME = 'smoke-dotnet'; PROJECT_DESCRIPTION = '.NET full stack.'
     RUNTIME = 'dotnet'; TEST_STRATEGY = 'framework-with-CI'
     GIT_HOST = 'github'; REPO_VISIBILITY = 'private'
-    USE_GITHUB_MCP = 'yes'; USE_RALPH = 'yes'
+    USE_RALPH = 'yes'
     FORBIDDEN_PATTERNS = '- No reflection in hot path.'
     PROJECT_GOAL = 'Build it.'
 }

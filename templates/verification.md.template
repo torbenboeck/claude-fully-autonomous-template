@@ -11,6 +11,10 @@ Acceptance criteria for what "done" means. `/verify` runs each `Check`, updates 
 | 1 | Project bootstraps cleanly | `manual` |   |   |
 | 2 | First behavior captured by a test | `manual` |   |   |
 | 3 | README quick-start works on fresh clone | `manual` |   |   |
+| 4 | No high/critical dependency vulnerabilities | `bash scripts/security-scan.sh --deps` |   |   |
+| 5 | No SAST findings in own code | `bash scripts/security-scan.sh --code` |   |   |
+
+_(Rows 4-5 skip with `⏸` until a scanner is wired — see `docs/security-scanning.md`; set `SECURITY_SCAN_STRICT=1` to make an unavailable scanner a failure instead. The secret scan is not a row here: it runs on every commit via the `pre-commit` hook.)_
 
 _(Add criteria as features land. Prefer executable `Check` cells — wrap the command in backticks. Use `manual` only when there's no other choice.)_
 

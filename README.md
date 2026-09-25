@@ -110,8 +110,14 @@ bash scripts/watch-progress.sh
 ## Running it hands-off & watching progress
 
 ```bash
-# Terminal 1 — the autonomous build (worker + Codex gate + supervisor):
-export CODEX_REVIEW_CMD='codex exec --sandbox read-only -'
+# Terminal 1 — the autonomous build (worker + review gate + supervisor):
+export CODEX_REVIEW_CMD='codex exec --sandbox read-only -'   # primary reviewer
+#   Optional knobs (defaults shown):
+#     REVIEW_FALLBACK_CMD='claude -p'   stands in ONLY when the primary returns no verdict
+#                                       at all (missing/auth/quota) — never on a FAIL
+#     RALPH_MODEL=sonnet                worker: mechanical task execution
+#     SUPERVISOR_MODEL=opus             arbiter: escalation triage, where depth pays
+#     SECURITY_SCAN_STRICT=1            an unavailable scanner fails instead of skipping
 bash scripts/run-supervised.sh        # or `bash scripts/ralph.sh` for worker-only (no supervisor)
 
 # Terminal 2 — live, read-only dashboard: tasks done/remaining, next task,
@@ -129,7 +135,9 @@ while an iteration is live — do that only when paused.
 ### The audit trail (review these at the end)
 - `docs/decisions.md` — calls the agent made itself (trivia, tooling artifacts).
 - `docs/backlog.md` — non-critical items it deliberately deferred to keep moving.
-- `docs/escalations.md` — what it sent to you (`## NEEDS-HUMAN`).
+- `docs/escalations.md` — what it sent to you (`## NEEDS-HUMAN`). Open entries only.
+- `docs/escalations-resolved.md` — every escalation that was raised and then closed. This is
+  the one that shows how rarely the loop needed you.
 - `docs/reviews/<timestamp>.md` — every Codex verdict, for traceability.
 
 ## What's in here
@@ -154,14 +162,15 @@ scripts/
   run-supervised.sh        # HANDS-OFF runner: worker loop + Codex gate + supervisor triage
   watch-progress.sh        # live read-only dashboard of what the loop is doing
   ralph.sh / ralph.ps1     # Ralph drivers (fresh context per iteration; resilient + escalation halt)
-  codex-review.sh          # adversarial review wrapper (tracked diff + untracked files)
+  codex-review.sh          # adversarial review wrapper (tracked diff + untracked files; auto-fallback)
+  security-scan.sh         # secret / SAST / SCA gate (backend-agnostic, like codex-review.sh)
   smoke-perms.sh / .ps1    # prove the hooks fail-closed before unattended runs
   gen-image.mjs / .sh/.ps1 # generic asset generator: manifest-driven, provider-pluggable (2D+3D)
   validate-assets.mjs      # executable PASS/FAIL gate for generated assets
   render-init.ps1          # deterministic template renderer behind /init-project
   new-from-template.ps1    # stamp a fresh project folder from this template
   test-template.ps1        # self-test for the render pipeline
-  setup-github.ps1         # OPT-IN two-phase GitHub wiring (repo + read-only MCP PAT)
+  setup-github.ps1         # OPT-IN GitHub wiring (gh repo create + push; no PAT, no MCP)
 docs/
   autonomous-best-practices.md   # the playbook, with sources + field lessons (§10)
   spec-driven-development.md      # how to write a one-shottable spec
@@ -169,12 +178,16 @@ docs/
   asset-pipeline.md               # GAME TRACK: the generic 2D+3D art pipeline + validation gate
   worked-example.md               # GAME TRACK: end-to-end spec → assets → engine → verify
   codex-review-setup.md           # wiring + VERDICT contract + fallback-gate playbook
-  github-setup.md                 # OPT-IN: two-phase GitHub wiring (default is local-only)
+  github-setup.md                 # OPT-IN: GitHub wiring via gh (default is local-only)
+  security-scanning.md            # secrets/SAST/SCA: what runs where, and how to wire it
   interview-questions.md          # canonical /init-project question list
   ship-deploy-workflow.md         # /ship + /deploy mechanics
   ralph-loop.md                   # the loop, and the safety story in detail
   design-decisions.md             # why this template is the way it is
-  decisions.md / backlog.md / escalations.md   # the run's audit trail (created during a run)
+  decisions.md / backlog.md / escalations.md / escalations-resolved.md
+                                  # the run's audit trail (created during a run)
+.githooks/
+  pre-commit               # secret scan before anything enters git history (core.hooksPath)
 templates/                 # starters: CLAUDE.md, README, plan, tasks, verification, runtimes/*, art/*
 examples/blender/          # GAME TRACK: scripted-3D example (Blender → .glb, headless)
 AGENTS.md                  # guidance the reviewer reads when reviewing this repo
@@ -188,7 +201,7 @@ This repo is the **authoritative consolidation** of three earlier templates:
 
 | Absorbed | What it contributed |
 |---|---|
-| `claude-automation-template` | the `/init-project` interview + deterministic renderer, GitHub two-phase setup (now **opt-in**), `.mcp.json` + CI scaffolding |
+| `claude-automation-template` | the `/init-project` interview + deterministic renderer, GitHub setup (now **opt-in**, `gh`-only), CI scaffolding |
 | `claude-fully-autonomous-template-for-games` | the game track: engine selection, 2D+3D asset pipeline, `validate-assets` gate, godot runtime, Blender example |
 | (this repo's own core) | local-only Ralph + supervisor loop, in-repo fail-closed hooks, adversarial review on the codebase |
 
@@ -207,7 +220,11 @@ interview opt-in), review **on the codebase** with local commit on PASS.
 
 - `claude` CLI on PATH; an Anthropic API key in the environment.
 - An adversarial review tool reachable via `CODEX_REVIEW_CMD` (read-only); see
-  `docs/codex-review-setup.md` for the fallback-gate playbook.
+  `docs/codex-review-setup.md`. If it is down or out of credits the gate automatically
+  stands in with `REVIEW_FALLBACK_CMD` (default `claude -p`) — it is never skipped.
+- (Recommended) a secret/SAST/SCA scanner, or Docker Desktop for the built-in defaults;
+  see `docs/security-scanning.md`. Enable the commit-time secret scan once per clone with
+  `bash scripts/security-scan.sh --install-hook`.
 - `bash` available (Git Bash/WSL on Windows) for the hooks and scripts; `pwsh` for the
   interview renderer.
 - (Recommended) run unsupervised loops inside a container/VM for full isolation.

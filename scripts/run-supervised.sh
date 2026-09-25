@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Private Claude profile: keep Ralph/vibe sessions off the work gateway (work config
+# lives in ~/.claude; private auth+settings in .claude-private). Respects an explicit
+# pre-set CLAUDE_CONFIG_DIR. USERPROFILE wins on Git Bash so claude.exe gets a Windows path.
+export CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-${USERPROFILE:-$HOME}/.claude-private}"
 # run-supervised.sh — autonomous build with a SUPERVISOR Claude that triages escalations.
 # Policy (low-interruption): worker runs up to 5 fix+re-review cycles with Codex, decides
 # trivial/aesthetic calls itself, defers non-critical unsolved items to docs/backlog.md and
@@ -6,11 +10,26 @@
 set -uo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-: "${CODEX_REVIEW_CMD:?Set CODEX_REVIEW_CMD first (see docs/codex-review-setup.md).}"
 command -v claude >/dev/null 2>&1 || { echo "ERROR: 'claude' CLI not on PATH."; exit 1; }
+
+# A reviewer must exist -- primary or fallback. codex-review.sh prefers CODEX_REVIEW_CMD
+# and only stands in with REVIEW_FALLBACK_CMD when the primary returns NO verdict at all
+# (binary missing, auth expired, quota exhausted). A "VERDICT: FAIL" is never retried
+# against the fallback: that would be gate-shopping. The gate is never skipped.
+if [ -z "${CODEX_REVIEW_CMD:-}" ] && [ -z "${REVIEW_FALLBACK_CMD-claude -p}" ]; then
+  echo "ERROR: no reviewer configured. Set CODEX_REVIEW_CMD (see docs/codex-review-setup.md)"
+  echo "       or leave REVIEW_FALLBACK_CMD at its default."
+  exit 1
+fi
 
 MAX_SUPERVISOR_ROUNDS="${MAX_SUPERVISOR_ROUNDS:-12}"
 export MAX_ITERATIONS="${MAX_ITERATIONS:-150}"
+
+# Two roles, two models. The worker grinds through well-specified tasks behind a review
+# gate; the supervisor reads an escalation, the review, the spec and the diff and decides
+# resolve / defer / escalate-to-human. That second job is where depth actually pays.
+export RALPH_MODEL="${RALPH_MODEL:-sonnet}"
+SUPERVISOR_MODEL="${SUPERVISOR_MODEL:-opus}"
 
 # --- worker prompt: one task per iteration, Codex-gated, low-interruption policy ---
 export LOOP_PROMPT='Read CLAUDE.md and spec/ (the spec is normative — spec wins; an explicit [OPEN] marker is a deliberate user call — surface it; for ordinary silence or contradiction follow SPEC SILENCE below). Pick the first unchecked task in tasks.md. Implement it fully, honoring THIS project'\''s non-negotiable invariants as stated in CLAUDE.md and spec/ (e.g. determinism, module boundaries, rules/spec fidelity, data integrity, accessibility incl. valid a11y markup, i18n, local-only — whatever that project declares). Self-verify GREEN: run the project'\''s tests + build (and typecheck/lint if it has them). Never proceed red. Then run the adversarial Codex review: bash scripts/codex-review.sh.
@@ -28,9 +47,9 @@ On PASS: make one local commit, apply the tasks.md idempotency rule, move the ta
 # --- supervisor/arbiter prompt: resolve or defer; escalate only when stuck AND consequential ---
 RESOLVER_PROMPT='You are the SUPERVISOR/ARBITER for an autonomous build. The worker recorded a blocker in docs/escalations.md (the newest open entry has a "## " heading). Read it, the cited docs/reviews/ file(s), CLAUDE.md, the relevant spec/, and the git diff. Unblock the build with MINIMAL human involvement.
 
-RESOLVE-YOURSELF whenever possible: tooling artifacts, review false positives, clear correctness fixes, and trivial/aesthetic/ambiguous-but-reversible choices the spec under-determines (pick the reasonable on-spec option; you may rely on the Codex review as the gate). Apply the minimal change, record the decision + rationale in docs/decisions.md, and DELETE the resolved entry from docs/escalations.md so the build continues.
+RESOLVE-YOURSELF whenever possible: tooling artifacts, review false positives, clear correctness fixes, and trivial/aesthetic/ambiguous-but-reversible choices the spec under-determines (pick the reasonable on-spec option; you may rely on the Codex review as the gate). Apply the minimal change, record the decision + rationale in docs/decisions.md, then ARCHIVE it: append the entry to docs/escalations-resolved.md under a "## RESOLVED <YYYY-MM-DD> — <one-line outcome>" heading, and remove it from docs/escalations.md so the build continues. Never delete an escalation without archiving it first.
 
-DEFER when a finding is non-critical, does not break the shippable product, is reversible later without large blast-radius, and does not block other tasks: move it to docs/backlog.md (with context + suggested fix), record the call in docs/decisions.md, DELETE the escalations entry, and let the loop continue.
+DEFER when a finding is non-critical, does not break the shippable product, is reversible later without large blast-radius, and does not block other tasks: move it to docs/backlog.md (with context + suggested fix), record the call in docs/decisions.md, ARCHIVE the entry to docs/escalations-resolved.md exactly as above, remove it from docs/escalations.md, and let the loop continue.
 
 ESCALATE-TO-HUMAN (rewrite that entry heading to start with "## NEEDS-HUMAN:" and stop) ONLY if it is genuinely blocking AND either deciding now is hard to reverse / high blast-radius, OR it blocks all other remaining tasks. When unsure, prefer DEFER.
 
@@ -42,8 +61,12 @@ is_done()         { [ "$(awk 'NF{l=$0} END{print l}' verification.md 2>/dev/null
 
 ts="$(date +%Y%m%d-%H%M%S)"; log="logs/supervised-$ts.log"; mkdir -p logs docs
 echo "== Supervised autonomous build (low-interruption policy) =="
+echo "Review gate:    ${CODEX_REVIEW_CMD:-<unset>}   fallback: ${REVIEW_FALLBACK_CMD-claude -p}"
+echo "Models:         worker=$RALPH_MODEL  supervisor=$SUPERVISOR_MODEL"
+echo "Max iterations: $MAX_ITERATIONS   (supervisor rounds: $MAX_SUPERVISOR_ROUNDS)"
 echo "Log: $log   (follow: tail -f $log  |  dashboard: bash scripts/watch-progress.sh)"
 bash scripts/smoke-perms.sh || { echo "Smoke test failed — aborting."; exit 1; }
+export RALPH_SKIP_SMOKE=1   # ralph.sh would re-run the smoke test each round; it just passed here
 
 {
 for round in $(seq 1 "$MAX_SUPERVISOR_ROUNDS"); do
@@ -56,7 +79,7 @@ for round in $(seq 1 "$MAX_SUPERVISOR_ROUNDS"); do
       echo ">> NEEDS-HUMAN escalation — stopping for your decision. See docs/escalations.md."; printf '\a'; exit 3
     fi
     echo ">> Escalation detected — invoking supervisor to triage..."
-    claude --dangerously-skip-permissions -p "$RESOLVER_PROMPT" || echo "WARN: supervisor invocation exited non-zero."
+    claude --dangerously-skip-permissions --model "$SUPERVISOR_MODEL" -p "$RESOLVER_PROMPT" || echo "WARN: supervisor invocation exited non-zero."
     if needs_human; then
       echo ">> Supervisor escalated to you (NEEDS-HUMAN). Stopping. See docs/escalations.md."; printf '\a'; exit 3
     elif open_escalation; then

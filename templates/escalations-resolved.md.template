@@ -1,0 +1,15 @@
+# Resolved escalations — {{PROJECT_NAME}}
+
+Append-only record of every escalation that was raised and then closed, newest last. Nothing is
+edited or removed here.
+
+Format, one block per entry:
+
+```
+## RESOLVED <YYYY-MM-DD> — <one-line outcome>
+**Raised:** <what the worker was blocked on>
+**Decision:** <what was chosen, and by whom: supervisor, or the human>
+**Where it is recorded:** docs/decisions.md entry, backlog item, or commit
+```
+
+_(No entries yet.)_

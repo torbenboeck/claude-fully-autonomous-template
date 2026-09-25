@@ -69,7 +69,21 @@ async function checkEntry(entry) {
     return;
   }
 
-  // 2D
+  // 2D — SVG placeholders get a structural check (exists, parses as <svg>, has a viewBox)
+  if (ext === ".svg") {
+    const text = (await readFile(entry.file, "utf8")).trim();
+    if (!/<svg[\s>]/i.test(text)) { fails.push(`not a valid SVG (no <svg> root): ${entry.file}`); return; }
+    const vb = /viewBox\s*=\s*"([\d.\s+-]+)"/i.exec(text);
+    if (!vb) { fails.push(`SVG missing viewBox (required for scale consistency): ${entry.file}`); return; }
+    if (entry.size) {
+      const m = /^(\d+)x(\d+)$/.exec(entry.size);
+      const [, , , w, h] = [null, ...vb[1].trim().split(/\s+/).map(Number)];
+      if (m && (w !== +m[1] || h !== +m[2])) {
+        fails.push(`viewBox mismatch: ${entry.file} is ${w}x${h}, manifest says ${entry.size}`);
+      }
+    }
+    return;
+  }
   if (ext !== ".png") { warns.push(`non-PNG 2D asset not deep-checked: ${entry.file}`); return; }
   const png = readPng(await readFile(entry.file));
   if (!png) { fails.push(`not a valid PNG: ${entry.file}`); return; }

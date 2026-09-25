@@ -7,27 +7,59 @@
     State lives in tasks.md + verification.md -- not in Claude's context.
     Done signal: last non-empty line of verification.md is exactly "DONE".
 
+    Parity with scripts/ralph.sh: env vars MAX_ITERATIONS, LOOP_PROMPT,
+    MAX_CONSEC_FAILS and RALPH_SKIP_SMOKE are honoured when the matching
+    parameter is not passed explicitly, so wrappers can drive either script.
+
 .PARAMETER MaxIterations
-    Maximum loop iterations before giving up. Default 60.
+    Maximum loop iterations before giving up. Default: $env:MAX_ITERATIONS or 60.
 
 .PARAMETER LoopPrompt
-    Override the default Ralph prompt.
+    Override the default Ralph prompt. Default: $env:LOOP_PROMPT or the built-in prompt.
+
+.PARAMETER MaxConsecFails
+    Abort after this many consecutive claude failures. Default: $env:MAX_CONSEC_FAILS or 5.
+
+.PARAMETER Model
+    Model for the worker. Default: $env:RALPH_MODEL or 'sonnet'.
+    The worker's job is mechanical -- take the next task, implement it, run the suite,
+    react to review findings -- and the review gate catches mistakes, so it does not need
+    the most expensive model; 60 iterations on one is the classic way to burn a budget.
+    Hard judgement belongs to the supervisor (SUPERVISOR_MODEL in run-supervised.sh).
+
+.PARAMETER SkipSmoke
+    Skip the pre-run hook smoke test (also via RALPH_SKIP_SMOKE=1), e.g. when a
+    wrapper already ran it.
 
 .EXAMPLE
     pwsh scripts/ralph.ps1
     pwsh scripts/ralph.ps1 -MaxIterations 30
+    pwsh scripts/ralph.ps1 -Model opus
 #>
 
 [CmdletBinding()]
 param(
-    [int]$MaxIterations = 60,
-    [string]$LoopPrompt = ''
+    [int]$MaxIterations = -1,
+    [string]$LoopPrompt = '',
+    [int]$MaxConsecFails = -1,
+    [string]$Model = '',
+    [switch]$SkipSmoke
 )
 
+
+# Private Claude profile: keep Ralph/vibe sessions off the work gateway (work config
+# lives in ~/.claude; private auth+settings in .claude-private).
+if (-not $env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR = Join-Path $env:USERPROFILE ".claude-private" }
 $ErrorActionPreference = 'Stop'
 
 $projectDir = Split-Path -Parent $PSScriptRoot
 Set-Location $projectDir
+
+# Parameter > environment > default (parity with ralph.sh).
+if ($MaxIterations -lt 0)  { $MaxIterations  = if ($env:MAX_ITERATIONS)    { [int]$env:MAX_ITERATIONS }    else { 60 } }
+if ($MaxConsecFails -lt 0) { $MaxConsecFails = if ($env:MAX_CONSEC_FAILS)  { [int]$env:MAX_CONSEC_FAILS }  else { 5 } }
+if ([string]::IsNullOrWhiteSpace($LoopPrompt) -and $env:LOOP_PROMPT) { $LoopPrompt = $env:LOOP_PROMPT }
+if ([string]::IsNullOrWhiteSpace($Model)) { $Model = if ($env:RALPH_MODEL) { $env:RALPH_MODEL } else { 'sonnet' } }
 
 if (-not (Test-Path 'verification.md')) {
     Write-Host "verification.md not found. Create them from the source template repo's templates/ first (see README)." -ForegroundColor Red
@@ -39,16 +71,45 @@ if (-not (Test-Path 'tasks.md')) {
     exit 1
 }
 
+if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+    Write-Host "ERROR: 'claude' CLI not on PATH." -ForegroundColor Red
+    exit 1
+}
+
+# A reviewer must exist. Without one, scripts/codex-review.sh returns FAIL on every task
+# and the loop can never commit -- it just burns iterations. Fail here instead, loudly.
+# REVIEW_FALLBACK_CMD defaults to 'claude -p' inside codex-review.sh; an explicitly empty
+# value means the user disabled the fallback on purpose.
+$fallbackCmd = if ($null -eq $env:REVIEW_FALLBACK_CMD) { 'claude -p' } else { $env:REVIEW_FALLBACK_CMD }
+if ([string]::IsNullOrWhiteSpace($env:CODEX_REVIEW_CMD) -and [string]::IsNullOrWhiteSpace($fallbackCmd)) {
+    Write-Host "ERROR: no reviewer configured. Set `$env:CODEX_REVIEW_CMD (see docs/codex-review-setup.md)" -ForegroundColor Red
+    Write-Host "       or leave `$env:REVIEW_FALLBACK_CMD at its default. The gate is never skipped."
+    exit 1
+}
+
+# Safety gate: prove the fail-closed hooks are live before running unattended.
+# (--dangerously-skip-permissions bypasses settings.json rules; only PreToolUse hooks fire.)
+$skipSmokeEnv = ($env:RALPH_SKIP_SMOKE -eq '1')
+if (-not $SkipSmoke -and -not $skipSmokeEnv -and (Test-Path 'scripts/smoke-perms.ps1')) {
+    & pwsh -NoProfile -File 'scripts/smoke-perms.ps1'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: smoke-perms failed -- hooks are not wired. Do NOT run Ralph until fixed." -ForegroundColor Red
+        exit 1
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($LoopPrompt)) {
-    $LoopPrompt = 'Read CLAUDE.md for project context. Read tasks.md and pick the first unchecked task. Complete it fully. Update tasks.md: apply the idempotency rule before marking done (search both ## Tasks and ## Done for the T-ID; if duplicate, dedupe instead of re-moving), then move the completed `- [x]` line to ## Done. If all tasks are done and the last non-empty line of verification.md is DONE, stop. State lives in files; do not rely on memory from previous turns.'
+    $LoopPrompt = 'Read CLAUDE.md for project context (and spec/ if present — the spec is normative). Read tasks.md and pick the first unchecked task. Complete it fully, honoring the non-negotiable invariants in CLAUDE.md. Self-verify GREEN (tests + typecheck/lint/build as the project defines them) — never proceed red. Before any commit, run the adversarial review (bash scripts/codex-review.sh) and require VERDICT: PASS. If the spec is silent or blocked, follow the Clarification & escalation policy in CLAUDE.md: prefer a logged provisional decision in docs/decisions.md; escalate via docs/escalations.md only for genuine product/values calls that are costly to reverse. Update tasks.md: apply the idempotency rule before marking done (search both ## Tasks and ## Done for the T-ID; if duplicate, dedupe instead of re-moving), then move the completed `- [x]` line to ## Done. If all tasks are done and the last non-empty line of verification.md is DONE, stop. State lives in files; do not rely on memory from previous turns.'
 }
 
 $consecFails = 0
-$maxConsecFails = 5
 
+$reviewGate = if ($env:CODEX_REVIEW_CMD) { $env:CODEX_REVIEW_CMD } else { '<unset>' }
 Write-Host "=== Ralph loop starting ===" -ForegroundColor Cyan
 Write-Host "Project:        $(Split-Path -Leaf $projectDir)"
-Write-Host "Max iterations: $MaxIterations"
+Write-Host "Max iterations: $MaxIterations   (abort after $MaxConsecFails consecutive errors)"
+Write-Host "Model:          $Model   (override with -Model or `$env:RALPH_MODEL)"
+Write-Host "Review gate:    $reviewGate   fallback: $fallbackCmd"
 Write-Host ""
 
 for ($i = 1; $i -le $MaxIterations; $i++) {
@@ -72,14 +133,22 @@ for ($i = 1; $i -le $MaxIterations; $i++) {
         exit 0
     }
 
-    & claude --dangerously-skip-permissions -p $LoopPrompt
+    # Empty queue + no DONE = only human-gated work (manual verification rows) remains (parity with ralph.sh).
+    if (-not (Select-String -Path 'tasks.md' -Pattern '^- \[ \]' -Quiet)) {
+        Write-Host "Queue empty (no unchecked tasks) and verification.md does not end with DONE." -ForegroundColor Yellow
+        Write-Host "Human gates remain: sign off the manual rows in verification.md (or add new tasks), then re-run."
+        exit 3
+    }
+
+    & claude --dangerously-skip-permissions --model $Model -p $LoopPrompt
     if ($LASTEXITCODE -ne 0) {
         $consecFails++
-        Write-Host "WARN: claude exited with code $LASTEXITCODE on iteration $i (consecutive failures: $consecFails/$maxConsecFails)" -ForegroundColor Yellow
-        if ($consecFails -ge $maxConsecFails) {
-            Write-Host "ERROR: $maxConsecFails consecutive failures -- aborting; state is preserved in files + git. Run claude --debug to diagnose, then re-run." -ForegroundColor Red
+        Write-Host "WARN: claude exited with code $LASTEXITCODE on iteration $i (consecutive failures: $consecFails/$MaxConsecFails)" -ForegroundColor Yellow
+        if ($consecFails -ge $MaxConsecFails) {
+            Write-Host "ERROR: $MaxConsecFails consecutive failures -- aborting; state is preserved in files + git. Run claude --debug to diagnose, then re-run." -ForegroundColor Red
             exit 1
         }
+        Write-Host "Retrying after a short backoff..."
         Start-Sleep -Seconds 5
     } else {
         $consecFails = 0

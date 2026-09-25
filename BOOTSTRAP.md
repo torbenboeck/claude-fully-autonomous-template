@@ -23,6 +23,11 @@ If this looks like a fresh copy (EDIT-ME placeholders present and no
 Ensure the safety net is live: `bash scripts/smoke-perms.sh` must pass. Under
 `--dangerously-skip-permissions` only the PreToolUse hooks protect the repo.
 
+Enable the commit-time secret scan once per clone:
+`bash scripts/security-scan.sh --install-hook` (see `docs/security-scanning.md`). Nothing
+else in the harness looks for a credential pasted into a source file, and nobody reads the
+diff during an unattended run.
+
 ## Building a game?
 
 This template includes a **generic, any-game track** (2D or 3D, engine-agnostic). Two
@@ -44,4 +49,7 @@ markers are always the user's call.
 - Local-only by default: never add a remote or push unless the project was initialized
   with `GIT_HOST=github` (then plain push is allowed; force-push never is).
 - Stay in the repo: no out-of-repo writes, no secrets, no pipe-to-shell, no `sudo`.
-- Never commit red or without an adversarial-review `VERDICT: PASS`.
+- Never commit red or without an adversarial-review `VERDICT: PASS`. If the primary
+  reviewer is unavailable the gate falls back to a stand-in reviewer — it is never skipped,
+  and a `VERDICT: FAIL` is never retried against the fallback.
+- Never waive or defer a secret-scan finding, and never weaken a scanner to pass.

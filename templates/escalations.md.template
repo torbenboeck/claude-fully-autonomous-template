@@ -1,0 +1,11 @@
+# Escalations — {{PROJECT_NAME}}
+
+**Open entries only.** The worker or supervisor appends a `## NEEDS-HUMAN: <crisp either/or>`
+entry here when it is genuinely blocked AND the call is consequential or irreversible. Any line
+starting with `## ` halts the loop, so this file is empty whenever the build is free to run.
+
+Resolved and deferred entries are moved to `docs/escalations-resolved.md`. They are never
+deleted: the number of escalations a project produced is the measurement of whether the
+escalation policy in CLAUDE.md is working.
+
+_(No open entries.)_

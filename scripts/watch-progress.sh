@@ -15,7 +15,7 @@ while true; do
   last=$(awk 'NF{l=$0} END{print l}' verification.md 2>/dev/null)
   echo "Verify: last line = '${last:-?}'  $( [ "$last" = "DONE" ] && echo '  <-- COMPLETE' )"
   echo ""
-  if [ -s docs/escalations.md ]; then
+  if [ -f docs/escalations.md ] && grep -qE '^## ' docs/escalations.md; then
     echo ">>> ESCALATION raised — needs your attention (docs/escalations.md):"
     tail -n 8 docs/escalations.md | sed 's/^/    /'
     echo ""

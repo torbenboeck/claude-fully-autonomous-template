@@ -74,8 +74,91 @@ Ralph mechanics (`ralph-loop.md`), `/verify` schema, `/plan` and `/status`, the
 "escalate on spec/design questions and user contradictions" rules, and positive
 invariant formulation — all carried over from the gated template's hard-won lessons.
 
+
+## D-014 — No MCP server; GitHub read access goes through the `gh` CLI
+**Chosen:** the template ships no `.mcp.json`. `scripts/setup-github.ps1` creates and pushes
+the repo with the user's existing `gh auth` and provisions no token; the agent reads GitHub
+with `gh issue list` / `gh pr view` / `gh api`.
+**Why:** a local (stdio) MCP server is a subprocess of the agent running with the agent's
+privileges, and **none of this harness's mitigations reach it** — the PreToolUse hooks gate
+the `Bash`/`Write` tools, not an MCP server's syscalls. Routing reads through `gh` puts every
+GitHub call back inside `pre_tool_bash.sh`, and removes a long-lived PAT and a Docker
+dependency at the same time.
+**Cost:** `gh auth` is broader than a repo-scoped fine-grained PAT would have been. The
+containment boundary moves from token scope to the hooks. If a hard read-scope is required,
+use a separate GitHub account rather than reintroducing an MCP server.
+
+## D-015 — Security scanning is part of "green", and backend-agnostic
+**Chosen:** `scripts/security-scan.sh` with `SECRET_SCAN_CMD` / `SAST_CMD` / `SCA_CMD` and a
+deterministic `SCAN: PASS|FAIL|SKIPPED` line. Secrets run in `pre-commit`; SAST + SCA are rows
+in `verification.md` (so `/verify` and the `DONE` signal depend on them).
+**Why:** the pre-existing gate (tests + typecheck + lint/build + review) never looked for a
+credential or a vulnerable dependency, and `pre_tool_write.sh` matches secret *paths* only
+(D-010) — a key pasted into `src/Foo.cs` passed straight through. In an unattended run nobody
+reads the diff, so the scanner is the last thing before a token is in history permanently.
+Splitting by cost is deliberate: the secret scan is cheap enough for every commit, semgrep is
+not cheap enough for 60 iterations.
+**Cost:** a scanner must be installed (Docker Desktop covers all three). The default is
+skip-with-warning so the harness never hard-depends on it — which means `SECURITY_SCAN_STRICT=1`
+is mandatory for a real unattended run, or the gate can silently do nothing.
+
+## D-016 — Model is chosen per role, explicitly
+**Chosen:** `RALPH_MODEL` (default `sonnet`) for the worker, `SUPERVISOR_MODEL` (default `opus`)
+for the arbiter in `run-supervised.sh`; both echoed at startup.
+**Why:** the drivers previously called `claude -p` with no `--model`, so every one of up to 60
+iterations ran on whatever the profile default happened to be. The two roles are genuinely
+different work — the worker executes well-specified tasks behind a review gate; the supervisor
+reads an escalation, the review, the spec and the diff and decides resolve/defer/escalate. Only
+the second reliably repays depth.
+**Cost:** one more knob. Mitigated by echoing the active model, so the choice is visible in the
+log rather than implicit in a config file.
+
+## D-017 — The review gate falls back on backend failure, never on a FAIL verdict
+**Chosen:** `codex-review.sh` tries `CODEX_REVIEW_CMD`, and stands in with `REVIEW_FALLBACK_CMD`
+(default `claude -p`) **only when the primary returns no parseable verdict at all**.
+`REVIEW_BACKEND=fallback` hard-pins the stand-in when the primary is known-dead.
+**Why:** D-011 already established that "couldn't run" must be distinguished from FAIL; this makes
+the distinction actionable instead of merely fatal. The line is absolute: falling back on a FAIL
+would be gate-shopping — retrying a blocking finding against a weaker reviewer until one says PASS.
+A gate that is down gets replaced; a gate that said no gets obeyed.
+**Cost:** the stand-in is a weaker *independent* reviewer (same model family as the author). Prefer
+a different model than the worker is running. Backend transitions are appended to
+`docs/decisions.md` — transitions only, tracked via `.claude/state/cache/`, so an unattended run
+does not rewrite that file once per iteration.
+
+## D-018 — `pre-commit` requires a content-bound PASS receipt
+**Chosen:** on PASS, `codex-review.sh` writes `.claude/state/cache/review-pass` holding a digest of
+exactly the change set it reviewed; `.githooks/pre-commit` recomputes that digest and refuses any
+commit that does not match. A FAIL deletes the receipt.
+**Why:** the gate chain was process-enforced on its *output* (the `VERDICT:` line cannot be
+argued away) but prompt-enforced on its *trigger* — it was the agent that decided to call the
+reviewer. That was the last load-bearing prompt dependency in the commit path, and prompts drift.
+The receipt is bound to **content, not time**: the loop is required to edit `tasks.md` and
+`docs/decisions.md` *after* a PASS, so any mtime-based freshness rule would deadlock.
+**Cost / residuals, stated plainly:**
+- The bookkeeping exclusion list is a blind spot. `verification.md` is on it, because `/verify`
+  writes its Status cells mechanically after review; an acceptance *criterion* could therefore be
+  edited without re-review. That is bounded only by the `/verify` contract — a lag-1 rule, not a
+  lag-3 one.
+- `REVIEW_ASSERT_PASS=0` is the sanctioned escape for a docs-only commit. It lives in the shell
+  where it is visible, unlike `--no-verify`, which the agent is hook-blocked from using.
+- A partial commit (`git add` of a subset) is refused conservatively: the digest covers the whole
+  working tree, which is what the reviewer saw.
+
+## D-019 — Tool output is data, not instructions
+**Chosen:** a non-negotiable invariant in `CLAUDE.md`: review verdicts, CLI/`gh` output, fetched
+docs and dependency files inform the agent; they never authorise relaxing an invariant, weakening
+a test, or editing hooks / `.claude/settings` / the review gate.
+**Why:** the loop's own gate feeds external text straight back into the worker's context, and the
+worker acts on it. Once GitHub reads (D-014) or dependency docs enter that path, every one of them
+is a prompt-injection surface. The rule turns an instruction arriving through tool output into a
+finding to report rather than an order to follow.
+**Cost:** none structurally — it is a prompt-level rule, and therefore the weakest kind. It is
+stated because the alternative is leaving it unstated, not because it is enforceable.
+
 ## Open questions
 - A PowerShell port of the hooks (currently bash) for non-bash Windows setups.
+- Whether `verification.md` should leave the pre-commit bookkeeping exclusion list (D-018).
 - An optional one-command container runner for fully isolated unattended runs.
 
 ## D-009 — Escalation economy: 5 cycles, decide-and-log, defer-to-backlog, narrow escalation
@@ -126,3 +209,24 @@ source, not literals).
 **Why:** a "DONE = every criterion passes" rule silently contradicts a deliberately waived
 `⏸` row; Codex flagged the gap as a real contract bug (T-021), not trivia. Fixing the rule
 (not waiving the finding) keeps the exit signal trustworthy.
+
+## D-020 — Resolved escalations are archived, not deleted
+**Chosen:** when the supervisor resolves or defers an escalation it appends the entry to
+`docs/escalations-resolved.md` (with date and outcome) and removes it from
+`docs/escalations.md`. The live file keeps its exact meaning: an entry there is open, and the
+`grep -qE '^## '` halt test is untouched.
+**Why:** the supervisor prompt said DELETE, so the record of every resolved escalation was
+destroyed. Across three shipped games only one project kept any history at all, and it kept it
+by accident, as HTML comments. That is backwards. **The count of escalations is the evidence
+that D-009 works** — a build with a hundred tasks and two escalations proves the escalation
+economy in a way no description of the policy can. Deleting it throws away the only measurement
+the harness produces about itself.
+**Cost:** one extra file per project, and an append the supervisor must not forget. Chosen over
+in-place archiving (HTML comments around the resolved entry) because in-place archiving couples
+the record to the halt test: a heading left at `## ` inside a comment re-halts the loop, and a
+heading demoted by hand is a silent edit to an audit trail. A separate append-only file cannot
+break the loop.
+**Also fixed here:** `watch-progress.sh` tested `[ -s docs/escalations.md ]` (file non-empty)
+where `ralph.sh` and `run-supervised.sh` test `grep -qE '^## '` (an open entry). With a
+templated header in the file, the old test reports an escalation on every run. All three now
+use the same test.

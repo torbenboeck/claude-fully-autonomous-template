@@ -259,6 +259,8 @@ write, re-read the file end-to-end before trusting it.
 - [ ] `CLAUDE.md` is tight and states the invariants + "stop and ask" triggers.
 - [ ] `tasks.md` has small, verifiable, imperative tasks.
 - [ ] `bash scripts/smoke-perms.sh` passes (hooks fail-closed).
+- [ ] Secret scan wired into the commit path (`bash scripts/security-scan.sh --install-hook`); `SECURITY_SCAN_STRICT=1` so an unavailable scanner fails instead of silently skipping.
+- [ ] Model per role set deliberately (`RALPH_MODEL` for the worker, `SUPERVISOR_MODEL` for the arbiter) — not left on whatever the profile default happens to be.
 - [ ] Codex reviewer configured (`CODEX_REVIEW_CMD`) — `codex-review-setup.md`.
 - [ ] Local git initialised (rollback via `git revert`); no remote.
 - [ ] `docs/decisions.md` + `docs/backlog.md` exist (decide-and-log + defer channels) so the loop doesn't over-escalate.

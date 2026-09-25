@@ -6,7 +6,7 @@ This is the single source of truth for what `/init-project` asks. The slash comm
 
 **Header:** Project name
 **Stored as:** `PROJECT_NAME`
-**Why:** drives folder name, repo name, env-var prefix (`<PROJECT_UPPER>_GITHUB_PAT`), and MCP server name (`github_<PROJECT_NAME_SNAKE>`).
+**Why:** drives folder name, repo name, and the `PROJECT_UPPER` / `PROJECT_NAME_SNAKE` derived variables used across the rendered templates.
 **Format:** kebab-case, lowercase, hyphens only. Validate with `^[a-z][a-z0-9-]{1,}[a-z0-9]$`. If invalid, re-ask.
 **Options:** open text via "Other" -- no useful default to offer.
 
@@ -54,10 +54,10 @@ This is the single source of truth for what `/init-project` asks. The slash comm
 
 **Header:** Hosting
 **Stored as:** `GIT_HOST`
-**Why:** if `github`, triggers PAT setup, opens the door to MCP, scaffolds CI.
+**Why:** if `github`, relaxes the plain-push hook block, renders the decision log, and scaffolds CI.
 **Options:**
-- `github` -- repo on GitHub, PAT-backed automation possible
-- `local` -- `.git` stays local, no remote, no PAT
+- `github` -- repo on GitHub via `gh` (created and pushed by `scripts/setup-github.ps1`)
+- `local` -- `.git` stays local, no remote
 
 ## Q6a -- Repo visibility *(only if Q5 = github)*
 
@@ -67,14 +67,10 @@ This is the single source of truth for what `/init-project` asks. The slash comm
 - `private` (default -- safer)
 - `public`
 
-## Q6b -- Wire GitHub MCP server? *(only if Q5 = github)*
-
-**Header:** GitHub MCP
-**Stored as:** `USE_GITHUB_MCP`
-**Why:** scaffolds `.mcp.json` with a Docker-based read-only MCP, plus a decision log whose ADR-003 documents the trust model.
-**Options:**
-- `yes` -- scaffold `.mcp.json` and the decision log now (ADR-003 documents the read-only MCP trust model). Requires Docker Desktop running.
-- `no` -- defer; can be added later by copying `.mcp.json.template` from the source template repo.
+> **Retired: Q6b -- Wire GitHub MCP server? (`USE_GITHUB_MCP`).** The template ships no
+> MCP server; the agent reads GitHub through the `gh` CLI, which passes through the
+> PreToolUse hooks. See ADR-003 in `templates/decision-log.md.template`. A legacy
+> answers file carrying `USE_GITHUB_MCP` is accepted and ignored by the renderer.
 
 ## Q7 -- Use Ralph loop autonomously?
 

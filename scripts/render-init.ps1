@@ -9,14 +9,14 @@
     script. Everything mechanical happens here:
 
       1. Validate answers JSON.
-      2. Derive computed values (PROJECT_UPPER, PAT_ENV_VAR, PAT_ENV_REF, TODAY, ...).
+      2. Derive computed values (PROJECT_UPPER, PROJECT_NAME_SNAKE, TODAY, ...).
       3. First-pass render of the runtime snippet (so Bootstrap blocks with
          {{PROJECT_NAME}} don't leak into RUNTIME_QUICKSTART).
       4. Render each template into a staging directory.
       5. Validate no leftover {{...}} placeholders.
       6. Validate JSON files parse.
       7. Atomically move staged files into the project root.
-      8. Conditional renders (.mcp.json, decision-log, CI workflow).
+      8. Conditional renders (decision-log, CI workflow).
       9. Append runtime snippet to CLAUDE.md.
      10. Build runtime-aware .gitignore from runtime snippet (single source of truth).
      11. Optional Ralph removal.
@@ -171,13 +171,10 @@ if ($projectKind -notin $validKinds) {
     Fail "PROJECT_KIND '$projectKind' must be one of: $($validKinds -join ', ')"
 }
 
-$useGithubMcp = $false
+# USE_GITHUB_MCP is retired (ADR-003): the template ships no MCP server. A legacy
+# answers file may still carry it -- accept and ignore it rather than failing.
 $repoVisibility = 'n/a'
 if ($answers.GIT_HOST -eq 'github') {
-    if (-not $answers.PSObject.Properties.Name.Contains('USE_GITHUB_MCP')) {
-        Fail "GIT_HOST=github requires USE_GITHUB_MCP in answers"
-    }
-    $useGithubMcp = ($answers.USE_GITHUB_MCP -eq 'yes')
     $repoVisibility = if ($answers.PSObject.Properties.Name.Contains('REPO_VISIBILITY')) { $answers.REPO_VISIBILITY } else { 'private' }
 }
 
@@ -199,10 +196,6 @@ $useDeployFlow = ($shipDeployMode -eq 'ship+deploy')
 # ------------------------------------------------------------------ 2. derive computed values
 $projectUpper     = To-UpperSnake $answers.PROJECT_NAME
 $projectNameSnake = To-LowerSnake $answers.PROJECT_NAME
-$patEnvVar        = if ($answers.GIT_HOST -eq 'github') { "${projectUpper}_GITHUB_PAT" } else { 'n/a' }
-# PAT_ENV_REF avoids the brace-eating problem when wrapping a placeholder as
-# ${{{PAT_ENV_VAR}}} -- substitution boundaries swallow one brace pair.
-$patEnvRef        = if ($answers.GIT_HOST -eq 'github') { '${' + $patEnvVar + '}' } else { 'n/a' }
 $useRalphBool     = if ($answers.USE_RALPH -eq 'yes') { 'true' } else { 'false' }
 $today            = Get-Date -Format 'yyyy-MM-dd'
 
@@ -251,15 +244,12 @@ $vars = @{
     'RUNTIME'             = $answers.RUNTIME
     'TEST_STRATEGY'       = $answers.TEST_STRATEGY
     'GIT_HOST'            = $answers.GIT_HOST
-    'USE_GITHUB_MCP'      = if ($useGithubMcp) { 'yes' } else { 'no' }
     'USE_RALPH'           = $answers.USE_RALPH
     'USE_RALPH_BOOL'      = $useRalphBool
     'USE_SHIP_FLOW'       = if ($useShipFlow)   { 'yes' } else { 'no' }
     'USE_DEPLOY_FLOW'     = if ($useDeployFlow) { 'yes' } else { 'no' }
     'SHIP_DEPLOY_MODE'    = $shipDeployMode
     'REPO_VISIBILITY'     = $repoVisibility
-    'PAT_ENV_VAR'         = $patEnvVar
-    'PAT_ENV_REF'         = $patEnvRef
     'FORBIDDEN_PATTERNS'  = $answers.FORBIDDEN_PATTERNS
     'TODAY'               = $today
     'TEMPLATE_GIT_HASH'   = $templateGitHash
@@ -319,14 +309,7 @@ if ($addMatch.Success) {
 Set-Content -LiteralPath (Join-Path $StageDir '.gitignore') -Value ($baseGitignore + $gitignoreAdd)
 
 # ------------------------------------------------------------------ 7. conditional renders
-if ($answers.GIT_HOST -eq 'github' -and $useGithubMcp) {
-    Write-Step "Rendering .mcp.json (GitHub MCP enabled)"
-    Render-File `
-        -From (Join-Path $TemplateDir '.mcp.json.template') `
-        -To   (Join-Path $StageDir '.mcp.json') `
-        -Vars $vars
-    Validate-Json (Join-Path $StageDir '.mcp.json')
-
+if ($answers.GIT_HOST -eq 'github') {
     Write-Step "Rendering docs/architecture/decision-log.md (ADR-001..003)"
     Render-File `
         -From (Join-Path $TemplateDir 'decision-log.md.template') `
@@ -612,12 +595,11 @@ $state = [ordered]@{
     runtime                 = $answers.RUNTIME
     gitHost                 = $answers.GIT_HOST
     useRalph                = ($answers.USE_RALPH -eq 'yes')
-    useGithubMcp            = $useGithubMcp
     useShipFlow             = $useShipFlow
     useDeployFlow           = $useDeployFlow
     testStrategy            = $answers.TEST_STRATEGY
     templateCommitOfOrigin  = $templateGitHash
-    rendererVersion         = '1.2'
+    rendererVersion         = '1.3'
 }
 $state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stateDir 'initialized.json')
 
@@ -629,7 +611,7 @@ Write-Host "Initialized as $($answers.PROJECT_NAME)."
 Write-Host ""
 Write-Host "Files rendered:"
 Write-Host "  CLAUDE.md plan.md tasks.md verification.md README.md .gitignore"
-if ($useGithubMcp) { Write-Host "  .mcp.json  docs\architecture\decision-log.md" }
+if ($answers.GIT_HOST -eq 'github') { Write-Host "  docs\architecture\decision-log.md" }
 if ($answers.GIT_HOST -eq 'github' -and $answers.TEST_STRATEGY -eq 'framework-with-CI') {
     Write-Host "  .github\workflows\ci.yml"
 }

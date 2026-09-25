@@ -22,9 +22,9 @@
       "Read(./**/.env)",
       "Read(./**/*.pem)",
       "Read(./**/id_rsa)",
-      "Write(./.env)",
-      "Write(./**/*.pem)",
-      "Write(./**/*.key)"
+      "Edit(./.env)",
+      "Edit(./**/*.pem)",
+      "Edit(./**/*.key)"
     ],
     "ask": [
       "Bash(rm -rf *)",

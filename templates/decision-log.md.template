@@ -46,22 +46,29 @@ independent of any PR machinery.
 
 ---
 
-## ADR-003 — GitHub MCP server is read-only with a fine-grained PAT
+## ADR-003 — No MCP server; GitHub access goes through the `gh` CLI
 
 **Date:** {{TODAY}}
-**Status:** Accepted
+**Status:** Accepted (supersedes the earlier read-only GitHub MCP + PAT design)
 
-**Context.** The project opted into the GitHub MCP server. An MCP server with write
-scopes would let an autonomous agent mutate the remote — unacceptable blast radius.
+**Context.** The project needs the agent to read GitHub (issues, PRs, repo metadata).
+The obvious route — a local GitHub MCP server — is a **stdio subprocess of the agent**
+running with the agent's privileges, and **none of this harness's mitigations reach it**:
+the PreToolUse hooks gate the `Bash`/`Write` tools, not an MCP server's own syscalls.
+It also requires a long-lived PAT on the workstation and a Docker daemon.
 
-**Decision.** `.mcp.json` wires the GitHub MCP in **read-only** mode, authenticated with
-a **fine-grained PAT scoped to this single repo** (contents: read, metadata: read),
-stored only in the `{{PAT_ENV_VAR}}` environment variable (never committed). Writes to
-GitHub happen via `git push` under the user's own auth, never via the MCP.
+**Decision.** Ship **no MCP server**. The agent reads GitHub with the `gh` CLI
+(`gh issue list`, `gh pr view`, `gh api`) under the user's existing `gh auth` — which
+travels through the `Bash` tool and therefore through `pre_tool_bash.sh` like every other
+command. `scripts/setup-github.ps1` creates and pushes the repo via `gh` and provisions
+no token at all. Writes to GitHub remain plain `git push`; force-push stays hook-blocked.
 
 **Consequences.**
-- The agent can read issues/PRs/files via MCP but cannot mutate the remote through it.
-- PAT rotation is manual; `scripts/setup-github.ps1` documents recreation.
+- One fewer trust boundary: no third-party subprocess, no Docker dependency, no PAT to
+  store, rotate or leak.
+- Anything `gh` returns is **untrusted input** — see the invariant in `CLAUDE.md`.
+- Read access is whatever the user's own `gh` auth grants, which is broader than a
+  repo-scoped PAT; the hooks, not the token scope, are the containment boundary.
 
 ---
 

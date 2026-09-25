@@ -80,25 +80,116 @@ formulations in your spec so the strict reading and the intended reading coincid
 - A **user contradiction** across turns ⇒ surface and ask which supersedes.
 - Summarise each round's findings + fixes in `docs/reviews/` so the trail is auditable.
 
-## Fallback gates — when the review backend dies mid-run
 
-Quota exhaustion and auth expiry are normal, not exceptional. The wrapper is
-backend-agnostic (stdin in, `VERDICT:` line out), so any capable CLI can stand in:
+## The PASS receipt — making the trigger as strong as the verdict
 
-```bash
-# Fallback: Claude as reviewer (weaker independence, far better than no gate)
-export CODEX_REVIEW_CMD='claude -p'           # or: claude -p --model opus
+The `VERDICT:` line is process-enforced: a script greps it, and the agent cannot argue it
+away. The *trigger* used to be prompt-enforced — `/ship` and the loop prompt told the agent
+to run the review, and nothing structurally stopped a commit without one. That was the last
+load-bearing prompt dependency in the commit path.
+
+On PASS, `codex-review.sh` now writes `.claude/state/cache/review-pass`:
+
+```
+<digest of the reviewed change set>
+docs/reviews/<timestamp>.md
 ```
 
-Hard-learned rules for running on a fallback (see also
-`autonomous-best-practices.md` §10):
+`.githooks/pre-commit` recomputes that digest and refuses a commit that does not match.
+A FAIL deletes the receipt, so a stale PASS from an earlier round can never wave a later,
+worse change through.
 
-1. **Pin, don't default.** A soft `${CODEX_REVIEW_CMD:-fallback}` loses to a stale
-   `export` in the user's shell profile — runs flap between backends. If the primary is
-   known-dead until a date, hard-pin the fallback in the loop driver and ignore the
-   inherited variable until then.
-2. **Echo the active gate at startup** (`Review gate: …` as the first log line) so a
-   wrong backend is visible immediately.
-3. **Log the switch both ways** in `docs/decisions.md`: when you adopt the fallback
-   (with the restore date) and when you restore the primary.
-4. Never disable the gate because the preferred backend is down.
+### Bound to content, not to time
+
+An mtime rule ("the review must be newer than the last edit") would deadlock this harness:
+the loop is *required* to move the task line in `tasks.md` and append to
+`docs/decisions.md` **after** the review passes. So the digest simply excludes the files the
+loop legitimately rewrites post-PASS:
+
+```
+tasks.md  verification.md  docs/decisions.md  docs/backlog.md  docs/escalations.md
+docs/reviews/  logs/  deploy/  .claude/state/
+```
+
+Anything else — actual code — invalidates the receipt and forces a re-review.
+
+### What this does not cover
+
+- **`verification.md` is on the exclusion list.** `/verify` writes its Status cells
+  mechanically after a review, so including it would deadlock the acceptance pass. The
+  consequence is that an acceptance *criterion* could be edited without re-review, bounded
+  only by the `/verify` contract ("never modify Criterion or Check cells") — a prompt-level
+  rule, not a hook. Know it; do not rely on it.
+- **The first commit is allowed** (no `HEAD` to review against) so `/init-project` can
+  bootstrap.
+- **Partial commits are refused conservatively.** The digest covers the whole working tree,
+  because that is what the reviewer saw.
+
+### Escape hatches
+
+```bash
+REVIEW_ASSERT_PASS=0 git commit -m "docs: fix a typo"   # sanctioned, visible in the shell
+bash scripts/codex-review.sh --digest                   # what the hook will compare
+```
+
+`git commit --no-verify` is **not** an escape hatch here: `.claude/hooks/pre_tool_bash.sh`
+blocks it for the agent, precisely so the gate cannot be routed around when a finding is
+inconvenient. The env var is the human's override, and it leaves no trace in the commit
+because it is not meant to be hidden from a reviewer — it is meant to be typed deliberately.
+
+## Fallback gates — when the review backend dies mid-run
+
+Quota exhaustion and auth expiry are normal, not exceptional. `scripts/codex-review.sh`
+handles them itself: the primary is tried first, and a stand-in takes over **only when the
+primary produces no parseable verdict at all**.
+
+```bash
+export CODEX_REVIEW_CMD='codex exec --sandbox read-only -'   # primary
+export REVIEW_FALLBACK_CMD='claude -p'                       # default; '' disables it
+export REVIEW_BACKEND=auto                                   # auto | primary | fallback
+```
+
+### The rule that makes this safe
+
+A reviewer that answers `VERDICT: FAIL` has done its job, and the fallback is **not**
+tried. Falling back on a FAIL would be gate-shopping — retrying a blocking finding against
+a weaker reviewer until one says PASS. The fallback fires only on *backend* failure: no
+`VERDICT:` line at all, because the binary is missing, auth expired, the quota is gone or
+the network is down.
+
+| Primary returns | What happens |
+|---|---|
+| `VERDICT: PASS` | commit proceeds |
+| `VERDICT: FAIL` | blocking — **no fallback**, fix and re-review |
+| no verdict (dead/quota/auth) | fallback runs; its verdict is used, loudly logged |
+| no verdict, fallback also dead | `VERDICT: FAIL (no reviewer available)` — the gate is never disabled |
+
+### Pinning, when the primary is known-dead
+
+`REVIEW_BACKEND=fallback` skips the primary entirely. Use it when you already know Codex
+is out of credits until tomorrow: otherwise every task in the run pays for one doomed call
+before standing in.
+
+This is the disciplined form of the older "pin, don't default" rule. That rule existed
+because a soft `${CODEX_REVIEW_CMD:-fallback}` loses to a stale `export` in a shell
+profile, and runs flap between backends without anyone noticing. The automatic fallback
+here is not that: it is an explicit, one-directional, loudly-announced substitution.
+
+### It stays visible
+
+1. **The active gate is echoed at startup** (`Review gate: … fallback: …`) by both Ralph
+   drivers and `run-supervised.sh`, so a wrong backend shows up immediately.
+2. **Every saved review names its backend** in the `**Backend:** …` header of
+   `docs/reviews/<timestamp>.md`.
+3. **Backend transitions are appended to `docs/decisions.md`** — transitions only, tracked
+   via `.claude/state/cache/review-backend`, so an unattended run does not rewrite that
+   file once per iteration.
+4. **The gate is never disabled** because the preferred backend is down. Both drivers
+   refuse to start when neither a primary nor a fallback is configured.
+
+### Choosing a fallback
+
+`claude -p` is the obvious stand-in and much better than no gate, but note it is weaker
+*independence*: the reviewer and the author are then the same model family. Prefer a
+different model than the worker is running on (`claude -p --model opus` while the worker
+is on sonnet) so the review is at least not a self-check at the same depth.

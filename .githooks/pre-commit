@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# pre-commit — the two gates that must not depend on the agent remembering them.
+#
+# Enabled with: bash scripts/security-scan.sh --install-hook
+# (that sets core.hooksPath=.githooks, so this hook is version-controlled and travels with
+# the repo instead of living in the un-tracked .git/hooks/.)
+#
+# 1. SECRET SCAN. Fast, and a leaked credential is the one finding that cannot be undone
+#    once committed. SAST and SCA run at /verify and /deploy, where a slower scan does not
+#    tax every iteration of the loop.
+# 2. REVIEW RECEIPT. scripts/codex-review.sh writes a digest of the change set it passed;
+#    this refuses any commit whose code does not match that digest. Without it the review
+#    gate is only as strong as the loop prompt remembering to invoke it.
+#
+# Both are bypassed by `git commit --no-verify`, which is why .claude/hooks/pre_tool_bash.sh
+# blocks that flag for the agent. The sanctioned escape for a human is an env var, which is
+# visible in the shell rather than hidden in the commit:
+#   REVIEW_ASSERT_PASS=0 git commit -m "docs: fix typo"
+set -uo pipefail
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+bash scripts/security-scan.sh --secrets || exit 1
+
+if [ "${REVIEW_ASSERT_PASS:-1}" = "1" ] && [ -f scripts/codex-review.sh ]; then
+  bash scripts/codex-review.sh --assert-pass || exit 1
+fi
