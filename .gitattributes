@@ -1,5 +1,9 @@
 # Keep shell scripts & hooks LF so bash (Git Bash/WSL) runs them correctly on Windows.
 # CRLF in a .sh file breaks the shebang/parsing — this prevents that.
 *.sh   text eol=lf
+# Git hooks have no file extension, so the *.sh rule above does not catch them. Without
+# this they are checked out CRLF on Windows and bash dies with "unexpected end of file" --
+# which silently disables the pre-commit gates.
+.githooks/*   text eol=lf
 *.ps1  text eol=crlf
 *      text=auto

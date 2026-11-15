@@ -19,6 +19,9 @@ TASK: $ARGUMENTS
 
 ## 3. Self-verify (gate before review — never review red code)
 - Run the full suite: tests + typecheck + lint + build. Fix anything red first.
+- If the task touched dependencies or added a network/crypto/auth surface, also run
+  `bash scripts/security-scan.sh --deps --code`. The secret scan runs automatically at
+  commit time via the `pre-commit` hook; a secret finding is never waived or deferred.
 
 ## 4. Adversarial Codex review on the codebase
 - `bash scripts/codex-review.sh` (read-only; deterministic `VERDICT:` line; saved to
@@ -46,7 +49,9 @@ TASK: $ARGUMENTS
 ## Hard rules
 - Never commit with failing tests/typecheck/lint/build.
 - Never commit on an unresolved CRITICAL finding.
-- Never weaken tests, hooks, .claude/settings, or the Codex gate to pass.
+- Never weaken tests, hooks, .claude/settings, the security scanners, or the Codex gate
+  to pass — no suppression comments, no severity downgrades, no ignore files added to
+  clear a finding, no `--no-verify` (the hook blocks it).
 - Respect the hosting invariant in CLAUDE.md: local-only projects never add a remote or
   push; GitHub-opt-in projects may push, never force-push. The reviewer is read-only.
 - Spec/design ambiguity that is genuinely consequential → pause and ask. Trivial

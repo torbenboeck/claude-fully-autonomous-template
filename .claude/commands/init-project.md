@@ -25,7 +25,6 @@ Use `docs/interview-questions.md` as the canonical list. Summary:
 | 4 | Test strategy | `TEST_STRATEGY` | `framework-with-CI` / `framework-no-CI` / `no-tests-vibe` |
 | 5 | GitHub or local-only? | `GIT_HOST` | `github` / `local` |
 | 6a | (if github) Repo visibility | `REPO_VISIBILITY` | `private` / `public` |
-| 6b | (if github) Wire GitHub MCP? | `USE_GITHUB_MCP` | `yes` / `no` |
 | 7 | Use Ralph loop autonomously? | `USE_RALPH` | `yes` / `no` |
 | 8 | Forbidden patterns (free-text) | `FORBIDDEN_PATTERNS` | Multi-line; "none" acceptable |
 | 9 | Goal in one sentence | `PROJECT_GOAL` | Paraphrase back |
@@ -51,14 +50,13 @@ Write the collected answers to `.claude/state/init-answers.json` (create the fol
   "TEST_STRATEGY":       "framework-with-CI | framework-no-CI | no-tests-vibe",
   "GIT_HOST":            "github | local",
   "REPO_VISIBILITY":     "private | public",
-  "USE_GITHUB_MCP":      "yes | no",
   "USE_RALPH":           "yes | no",
   "FORBIDDEN_PATTERNS":  "...",
   "PROJECT_GOAL":        "..."
 }
 ```
 
-`REPO_VISIBILITY` and `USE_GITHUB_MCP` are only included when `GIT_HOST = github`.
+`REPO_VISIBILITY` is only included when `GIT_HOST = github`.
 
 Then **show the full JSON back to the user** and ask for explicit confirmation before invoking the script. If the user wants to change anything, edit the JSON and re-show. Do not invoke the script without confirmation.
 
@@ -74,7 +72,7 @@ The script handles:
 - Rendering all templates into a `.claude/state/init-stage/` directory.
 - Validating no leftover `{{...}}` placeholders and that any rendered JSON parses.
 - Atomically moving the staged files into the project root.
-- Conditional renders: `.mcp.json` + `docs/architecture/decision-log.md` if `USE_GITHUB_MCP=yes`; `.github/workflows/ci.yml` if `TEST_STRATEGY=framework-with-CI` AND `GIT_HOST=github`; `art/style.md` + `art/assets.json` if `PROJECT_KIND=game`.
+- Conditional renders: `docs/architecture/decision-log.md` if `GIT_HOST=github`; `.github/workflows/ci.yml` if `TEST_STRATEGY=framework-with-CI` AND `GIT_HOST=github`; `art/style.md` + `art/assets.json` if `PROJECT_KIND=game`.
 - Game/app track: `PROJECT_KIND=app` removes the game-only files (`docs/engine-selection.md`, `docs/asset-pipeline.md`, `docs/worked-example.md`, `scripts/gen-image.*`, `scripts/validate-assets.mjs`, `examples/`) and strips the GAME-SECTION from `CLAUDE.md`.
 - Hosting sections: exactly one of LOCALONLY-SECTION / GITHUB-SECTION survives in `CLAUDE.md`; for `GIT_HOST=github` the plain-`git push` block in `.claude/hooks/pre_tool_bash.sh` is relaxed (force-push stays blocked).
 - Appending the runtime snippet to `CLAUDE.md`.
@@ -91,9 +89,14 @@ Run these in order:
 
 ```bash
 git init -b main
+bash scripts/security-scan.sh --install-hook   # core.hooksPath=.githooks (secret scan + review receipt)
 git add .
 git commit -m "chore: initialize from claude-fully-autonomous-template"
 ```
+
+The hook install is per-clone, not per-repo-content, so it must run here -- and before the
+first commit, so nothing can land unscanned. It degrades to a warning when no scanner is
+configured (see `docs/security-scanning.md`); it never blocks initialization.
 
 If git operations fail (e.g. user already has commits), report and ask before continuing — do not silently retry.
 
@@ -105,7 +108,7 @@ Tell the user verbatim:
 > ```
 > .\scripts\setup-github.ps1 -ProjectName <PROJECT_NAME> -Visibility <REPO_VISIBILITY>
 > ```
-> The script will create the GitHub repo, push the first commit (using your existing `gh` auth), then prompt you to create a fine-grained read-only PAT for the GitHub MCP server and store it in `$env:<PROJECT_UPPER>_GITHUB_PAT`. When it finishes, come back here.
+> The script creates the GitHub repo and pushes the first commit using your existing `gh` auth. No token is provisioned -- the agent reads GitHub through the `gh` CLI. When it finishes, come back here.
 
 Then **wait** until the user confirms it's done.
 
@@ -127,6 +130,6 @@ Next steps:
 
 - **Never run `pwsh render-init.ps1` without showing the answers JSON for confirmation.** The script is deterministic but acts on user input — confirm the input first.
 - **Never edit rendered files in this command.** Anything that needs to land in a project file must come from the answers JSON or the templates. Bugs in templates get fixed in the template repo, not in the rendered project.
-- **Never log the PAT.** PAT setup is handled exclusively by `setup-github.ps1`; do not paste the token anywhere or `echo` it.
+- **Never provision credentials.** GitHub setup is handled exclusively by `setup-github.ps1`, which uses the user's existing `gh auth` and creates no token. Do not add an MCP server, a PAT, or any other standing credential (ADR-003).
 - **Never proceed past a failing step.** A failed render means the project is half-stub, half-rendered, which is the worst possible state to leave it in. The script defends against this by staging first, but if you somehow get there, restore from git or re-clone the template.
 - **Free-text questions get a confirmation echo.** Paraphrase Q2, Q8, Q9 back before storing.

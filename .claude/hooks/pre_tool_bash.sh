@@ -20,6 +20,10 @@ case "$norm" in
   *"git reset --hard origin"*|*"git reset --hard head~"*) block "hard reset to remote/ancestor — destroys local work" ;;
   *"git clean -fdx"*|*"git clean -xfd"*) block "git clean -fdx wipes untracked + ignored files" ;;
   *"git branch -d main"*|*"git branch -d master"*|*"git checkout --orphan"*) block "deleting/orphaning the main branch" ;;
+  # The pre-commit gates (secret scan + review receipt) are gates, not suggestions:
+  # without this the loop can route around them the moment a finding is inconvenient.
+  # See docs/security-scanning.md and docs/codex-review-setup.md.
+  *"--no-verify"*|*"git commit -n"*) block "bypassing git hooks (--no-verify / commit -n) — the pre-commit secret scan and review receipt are not optional" ;;
 esac
 
 # --- Remote code execution / exfiltration ---
