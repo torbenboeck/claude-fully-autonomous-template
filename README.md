@@ -1,9 +1,35 @@
 # claude-fully-autonomous-template
 
-A **self-contained harness for running Claude Code fully autonomously** — spec-driven,
-local-only by default (GitHub by opt-in), with adversarial review **on the codebase**, Ralph-loop
-batch execution, and **fail-closed safety hooks** that hold even under
-`--dangerously-skip-permissions`.
+A **test bench for running Claude Code fully autonomously**: a worker implements a spec task by
+task, an independent model reviews every change adversarially before it can be committed, the
+safety hooks fail closed even under `--dangerously-skip-permissions`, and a supervisor decides
+what gets escalated to a human. You bring a sharp spec; the agent builds it overnight.
+
+## What it is, and what it is not
+
+- **It is** the harness I use on my own projects to find out what an unattended coding agent
+  does when nobody is watching, and to write the rules down when the answer is wrong.
+- **It is not** a product, and it has never run on a client's code. I use AI tools daily in
+  production code at work. This harness is a separate thing, run only on projects I own, because
+  that is where I can afford to let something run unattended overnight.
+- **What it has built:** three published games, each a repo on its own with its escalations and
+  decisions intact. [Bunny's Math Quest](https://github.com/torbenboeck/bunnys-math-quest),
+  [Bunny's Word Quest](https://github.com/torbenboeck/bunnys-word-quest) and
+  [Time Tiles](https://github.com/torbenboeck/time-tiles). The games are what the harness
+  produced; their quality is a data point about the harness.
+
+## Where to start reading
+
+- **[`docs/design-decisions.md`](docs/design-decisions.md)**: every numbered decision, with what
+  was chosen, why, and what it costs. The list grows, so this README does not state how many
+  there are; `bash scripts/decisions-toc.sh` prints the current table of contents.
+- **[`docs/failure-modes.md`](docs/failure-modes.md)**: three things that went wrong on real
+  runs, what the harness did, and which decision came out of each. If you read one file, read
+  this one.
+- **[`docs/autonomous-best-practices.md`](docs/autonomous-best-practices.md)**: the playbook
+  behind the decisions.
+
+## Background
 
 It supersedes and absorbs the earlier `claude-automation-template` (interview bootstrap,
 GitHub opt-in) and `claude-fully-autonomous-template-for-games` (the game track) — see
@@ -231,4 +257,4 @@ interview opt-in), review **on the codebase** with local commit on PASS.
 
 ## License
 
-Personal use — no license declared.
+MIT, see [`LICENSE`](LICENSE).
