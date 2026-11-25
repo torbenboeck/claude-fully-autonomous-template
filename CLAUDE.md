@@ -39,7 +39,10 @@ codebase** → **local commit** on PASS), `/deploy <bump>` (build → runnable
   the change set it passed; `.githooks/pre-commit` refuses a commit whose code does not
   match it. Re-run the review after any further code edit — bookkeeping files
   (`tasks.md`, `docs/decisions.md`, `docs/backlog.md`, `docs/escalations.md`,
-  `verification.md`, `docs/reviews/`, `logs/`, `deploy/`) do not invalidate a PASS.
+  `docs/escalations-resolved.md`, `verification.md`, `docs/reviews/`, `logs/`, `deploy/`)
+  do not invalidate a PASS. Commit the whole reviewed tree (`git add -A`): a partial commit
+  is refused. The harness itself (hooks, `.claude/settings*`, `.githooks/`, the gate
+  scripts, the receipt) is read-only to you.
 - **Security scans are part of green.** The secret scan runs on every commit (git
   `pre-commit` hook via `core.hooksPath=.githooks`); SAST + SCA run at `/verify` and
   `/deploy`. A **secret finding is never waived and never deferred** — rotate it, remove

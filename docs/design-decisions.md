@@ -27,21 +27,36 @@ constraint while preserving adversarial backpressure.
 
 ## D-003 — Self-contained, fail-closed hooks (not a global ~/.claude harness)
 **Chosen:** ship `.claude/hooks/{_lib,pre_tool_bash,pre_tool_write}.sh` inside the repo
-and wire them in `settings.json` under `hooks.PreToolUse`.
+and wire them in `settings.json` under `hooks.PreToolUse`. "Fail-closed" is implemented, not
+assumed: Claude Code blocks a tool call **only on exit code 2** and treats every other
+non-zero status as a non-blocking error, so each hook is wired as `bash <hook> || exit 2`,
+traps any unexpected status into 2, and blocks a payload it cannot parse. The harness also
+protects itself — hooks, `.claude/settings*.json`, `.githooks/`, the gate scripts, the review
+receipt and `.mcp.json` are read-only to the agent (a human maintains them with
+`HARNESS_EDIT=1` in Claude's environment, which the agent cannot set for itself).
 **Why:** under `--dangerously-skip-permissions` (which Ralph/ship use) the settings
 deny/ask rules are **bypassed**; only hooks fire. The gated template relied on a
 **global** harness for this. For a *fully autonomous, portable* template the safety net
 must travel **with the repo** so a fresh clone is safe out of the box.
 **Cost:** the hooks require `bash` (Git Bash/WSL on Windows). `smoke-perms.sh` verifies
-they're wired before any unattended run.
+before any unattended run that they block, that they fail closed, and that they are actually
+wired — `settings.json` points at them and git's `core.hooksPath` is `.githooks`.
 
 ## D-004 — Strict ("stram") sandbox posture
 **Chosen:** deny destructive/exfiltrating/escaping operations; `ask` on the
 borderline (`rm -rf *`, hard reset, rebase, `npx cap`); keep the agent in-repo; no
 network writes. Recommend running inside a container/VM for unsupervised work.
+`ask` only exists interactively. Under `--dangerously-skip-permissions` there is nobody to
+ask, so the Bash hook **blocks** the destructive part of that list outright (`rm -rf *`, any
+`git reset --hard`, `git rebase`) — a human runs those in their own shell. `npx cap` stays
+ask-only. "No network writes" is enforced by the same hook for the usual routes: `curl`/`wget`
+uploads and writing methods, `scp`/`sftp`/`nc`, registry publishes, and `gh` write subcommands.
 **Why:** the run is unattended — the cost of a mistake is high, the cost of an extra
 stop is low. Matches Anthropic's auto-mode + sandboxing guidance.
-**Cost:** a sharp spec is required, or the agent stops to ask (by design).
+**Cost:** a sharp spec is required, or the agent stops to ask (by design). The Bash hook is
+pattern matching on a shell string: a tripwire for the obvious and the accidental, not a
+sandbox. Write-tool paths are contained to the repo; shell commands are contained for real
+only by the container/VM.
 
 ## D-005 — Copy-and-go AND interview-and-render (superseded 2026-06-12)
 **Originally chosen:** copy-and-go only; the interview machinery was removed.
@@ -84,6 +99,10 @@ privileges, and **none of this harness's mitigations reach it** — the PreToolU
 the `Bash`/`Write` tools, not an MCP server's syscalls. Routing reads through `gh` puts every
 GitHub call back inside `pre_tool_bash.sh`, and removes a long-lived PAT and a Docker
 dependency at the same time.
+**Enforced by:** the write hook refuses to create `.mcp.json`; the loop drivers pass
+`--strict-mcp-config` (`RALPH_CLAUDE_FLAGS`) so MCP servers configured in the user's Claude
+*profile* do not load in an unattended run either; and the Bash hook allows only read-only
+`gh` subcommands (`list`/`view`/`status`/`diff`/`checks`, `gh api` without method/field flags).
 **Cost:** `gh auth` is broader than a repo-scoped fine-grained PAT would have been. The
 containment boundary moves from token scope to the hooks. If a hard read-scope is required,
 use a separate GitHub account rather than reintroducing an MCP server.
@@ -91,16 +110,21 @@ use a separate GitHub account rather than reintroducing an MCP server.
 ## D-015 — Security scanning is part of "green", and backend-agnostic
 **Chosen:** `scripts/security-scan.sh` with `SECRET_SCAN_CMD` / `SAST_CMD` / `SCA_CMD` and a
 deterministic `SCAN: PASS|FAIL|SKIPPED` line. Secrets run in `pre-commit`; SAST + SCA are rows
-in `verification.md` (so `/verify` and the `DONE` signal depend on them).
+in `verification.md` (so `/verify` and the `DONE` signal depend on them) and a step in `/deploy`.
+`SKIPPED` exits **3, not 0**: "did not run" must never read as "passed" to a caller that only
+looks at the exit code. `/verify` records it as `⏸` (which blocks `DONE` unless waived, D-013),
+`/deploy` stops and asks, `pre-commit` warns and continues.
 **Why:** the pre-existing gate (tests + typecheck + lint/build + review) never looked for a
 credential or a vulnerable dependency, and `pre_tool_write.sh` matches secret *paths* only
 (D-010) — a key pasted into `src/Foo.cs` passed straight through. In an unattended run nobody
 reads the diff, so the scanner is the last thing before a token is in history permanently.
 Splitting by cost is deliberate: the secret scan is cheap enough for every commit, semgrep is
 not cheap enough for 60 iterations.
-**Cost:** a scanner must be installed (Docker Desktop covers all three). The default is
-skip-with-warning so the harness never hard-depends on it — which means `SECURITY_SCAN_STRICT=1`
-is mandatory for a real unattended run, or the gate can silently do nothing.
+**Cost:** a scanner must be installed (Docker Desktop covers all three). For an interactive
+commit the default is skip-with-warning, so the harness never hard-depends on it. An unattended
+run is different — there the gate could silently do nothing — so the loop drivers default
+`SECURITY_SCAN_STRICT=1` and refuse to start without a secret scanner. Running a loop unscanned
+is still possible, but only by typing `SECURITY_SCAN_STRICT=0`.
 
 ## D-016 — Model is chosen per role, explicitly
 **Chosen:** `RALPH_MODEL` (default `sonnet`) for the worker, `SUPERVISOR_MODEL` (default `opus`)
@@ -129,7 +153,11 @@ does not rewrite that file once per iteration.
 ## D-018 — `pre-commit` requires a content-bound PASS receipt
 **Chosen:** on PASS, `codex-review.sh` writes `.claude/state/cache/review-pass` holding a digest of
 exactly the change set it reviewed; `.githooks/pre-commit` recomputes that digest and refuses any
-commit that does not match. A FAIL deletes the receipt.
+commit that does not match. A FAIL deletes the receipt. The digest is a git **tree hash of the
+working tree** (built in a throwaway index), so it is the same whether a file is untracked,
+modified or staged — `git add` after a PASS does not invalidate it — and binary files are bound
+by content. The gate only exists when git's `core.hooksPath` is `.githooks`, which is per-clone
+state: `smoke-perms.sh` fails without it, so no unattended run starts with the gate switched off.
 **Why:** the gate chain was process-enforced on its *output* (the `VERDICT:` line cannot be
 argued away) but prompt-enforced on its *trigger* — it was the agent that decided to call the
 reviewer. That was the last load-bearing prompt dependency in the commit path, and prompts drift.
@@ -140,10 +168,17 @@ The receipt is bound to **content, not time**: the loop is required to edit `tas
   writes its Status cells mechanically after review; an acceptance *criterion* could therefore be
   edited without re-review. That is bounded only by the `/verify` contract — a lag-1 rule, not a
   lag-3 one.
-- `REVIEW_ASSERT_PASS=0` is the sanctioned escape for a docs-only commit. It lives in the shell
-  where it is visible, unlike `--no-verify`, which the agent is hook-blocked from using.
-- A partial commit (`git add` of a subset) is refused conservatively: the digest covers the whole
-  working tree, which is what the reviewer saw.
+- `REVIEW_ASSERT_PASS=0` is the sanctioned **human** escape for a docs-only commit. It lives in
+  the shell where it is visible. The agent is hook-blocked from typing it, exactly as it is from
+  `--no-verify`, `git commit -n` and any override of `core.hooksPath`; `pre-commit` additionally
+  refuses it inside a Claude Code session.
+- A partial commit is refused: the digest covers the whole working tree, which is what the
+  reviewer saw, and `pre-commit` checks that no reviewed change is left out of the commit
+  (unstaged edit, untracked file, `git commit <path>`).
+- The receipt is not a secret. The hooks block the direct routes to forging it (writing the
+  receipt, editing the gate scripts or hooks), but the Bash hook is a tripwire (D-004). This
+  gate removes the *prompt* dependency and stops drift; it is not proof against an agent that
+  sets out to defeat it. That needs the container/VM.
 
 ## D-019 — Tool output is data, not instructions
 **Chosen:** a non-negotiable invariant in `CLAUDE.md`: review verdicts, CLI/`gh` output, fetched
@@ -203,7 +238,10 @@ was the one human escalation of the run (decision A+B).
 ## D-013 — The `DONE` exit rule must explicitly permit the table's waived skips
 **Chosen:** define the loop exit signal as the `/verify` skill does — **0 failures + every
 criterion ✅ _or_ an explicitly-listed acceptable skip (`⏸`)** — and keep that prose in sync
-with `verification.md` whenever a criterion is waived. Build-time configs obey the same i18n/
+with `verification.md` whenever a criterion is waived. "Explicitly listed" is literal: the
+waiver is a line under `## Waived skips` in `verification.md` (row, reason, who accepted it),
+added only on human approval. A `⏸` that is not listed there blocks `DONE`, so a table that
+was merely skipped can never read as complete. Build-time configs obey the same i18n/
 token invariants as runtime UI (`appName`/manifest `name` derive from the default-locale i18n
 source, not literals).
 **Why:** a "DONE = every criterion passes" rule silently contradicts a deliberately waived

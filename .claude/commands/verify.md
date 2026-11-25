@@ -28,7 +28,7 @@ If the file doesn't have a table matching this header, **refuse** and tell the u
 2. Read `verification.md`. Locate the table. If the header doesn't match the schema above, refuse.
 3. For each row:
    - If `Check` is `manual`: ask the user via AskUserQuestion (pass / fail / skip). Default: skip.
-   - Otherwise: extract the command from backticks. Run it (capture stdout/stderr + exit code). Pass iff exit code 0.
+   - Otherwise: extract the command from backticks. Run it (capture stdout/stderr + exit code). Pass iff exit code 0. **Exit code 3 means "did not run" (e.g. `scripts/security-scan.sh` with no scanner available — `SCAN: SKIPPED`): mark `⏸`, never `✅`.** Any other non-zero exit is a fail.
    - Mark `Status`: `✅` pass, `❌` fail, `⏸` skipped.
    - Mark `Last output`: first 80 chars of combined stdout/stderr, with leading/trailing whitespace stripped.
 4. Update `verification.md` in place — preserve structure, change only `Status` and `Last output` cells (and the Run summary section below).
@@ -44,14 +44,15 @@ If the file doesn't have a table matching this header, **refuse** and tell the u
    ```
 
 6. **DONE signal:**
-   - If M = 0 (and the user is satisfied that any K skipped criteria are acceptable): ensure the **last non-empty line** of the file is exactly `DONE`. If a stale `DONE` exists elsewhere, remove it.
-   - Otherwise: remove any `DONE` line in the file.
+   - If M = 0 **and every `⏸` row is listed under `## Waived skips`** in `verification.md`: ensure the **last non-empty line** of the file is exactly `DONE`. If a stale `DONE` exists elsewhere, remove it.
+   - Otherwise (a failure, or a `⏸` row that is not waived): remove any `DONE` line in the file and name the unwaived rows in the Run summary.
+   - `## Waived skips` is the explicit list of acceptable skips (row number + reason + who accepted it). It is human-authored: add a line only when the user approves that waiver in this session, or when a human decision recorded in `docs/decisions.md` / `docs/escalations-resolved.md` already grants it — cite it. Never waive a row on your own judgement, and never waive a security-scan row because the scanner is merely not installed.
 7. Tell the user the result, in one paragraph. If failures, point to the first one.
 
 ## Constraints
 
 - **Never invent results.** If a check command fails to run (binary missing, timeout), mark `⏸` skipped with reason in `Last output` — never pass.
-- **Never modify Criterion or Check cells** from this command — only Status, Last output, and the Run summary section. To change a criterion, the user edits `verification.md` directly.
+- **Never modify Criterion or Check cells** from this command — only Status, Last output, the Run summary section, and (on explicit human approval only) a line under `## Waived skips`. To change a criterion, the user edits `verification.md` directly.
 - **The DONE line is sacred.** Literal `DONE`, last non-empty line, no trailing punctuation, no whitespace. Ralph reads it via the "last non-empty line equals DONE" check.
 - **Idempotent.** Running /verify twice in a row on a passing project should leave `verification.md` in the same state apart from a new Run summary block.
 - **Timeout per check:** 60 seconds default. If a check exceeds it, kill and mark `⏸` skipped with reason `timeout`.

@@ -143,7 +143,11 @@ export CODEX_REVIEW_CMD='codex exec --sandbox read-only -'   # primary reviewer
 #                                       at all (missing/auth/quota) — never on a FAIL
 #     RALPH_MODEL=sonnet                worker: mechanical task execution
 #     SUPERVISOR_MODEL=opus             arbiter: escalation triage, where depth pays
-#     SECURITY_SCAN_STRICT=1            an unavailable scanner fails instead of skipping
+#     SECURITY_SCAN_STRICT=1            (default in the loop drivers) an unavailable scanner
+#                                       fails instead of skipping; the loop will not start
+#                                       without a secret scanner. 0 = knowingly unscanned
+#     RALPH_CLAUDE_FLAGS='--strict-mcp-config'   keep profile-level MCP servers out of the run
+#     CLAUDE_CONFIG_DIR                 unset = your default profile (~/.claude)
 bash scripts/run-supervised.sh        # or `bash scripts/ralph.sh` for worker-only (no supervisor)
 
 # Terminal 2 — live, read-only dashboard: tasks done/remaining, next task,
@@ -248,9 +252,12 @@ interview opt-in), review **on the codebase** with local commit on PASS.
 - An adversarial review tool reachable via `CODEX_REVIEW_CMD` (read-only); see
   `docs/codex-review-setup.md`. If it is down or out of credits the gate automatically
   stands in with `REVIEW_FALLBACK_CMD` (default `claude -p`) — it is never skipped.
-- (Recommended) a secret/SAST/SCA scanner, or Docker Desktop for the built-in defaults;
-  see `docs/security-scanning.md`. Enable the commit-time secret scan once per clone with
-  `bash scripts/security-scan.sh --install-hook`.
+- A secret scanner (`SECRET_SCAN_CMD`), or Docker Desktop for the built-in defaults — the
+  loop drivers refuse to start without one unless you set `SECURITY_SCAN_STRICT=0`. SAST/SCA
+  scanners are recommended; see `docs/security-scanning.md`.
+- Once per clone: `bash scripts/security-scan.sh --install-hook`. It points git at
+  `.githooks/` (secret scan + review receipt on every commit); `scripts/smoke-perms.sh`
+  fails until it has been run.
 - `bash` available (Git Bash/WSL on Windows) for the hooks and scripts; `pwsh` for the
   interview renderer.
 - (Recommended) run unsupervised loops inside a container/VM for full isolation.

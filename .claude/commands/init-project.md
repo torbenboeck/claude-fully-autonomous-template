@@ -89,10 +89,15 @@ Run these in order:
 
 ```bash
 git init -b main
-bash scripts/security-scan.sh --install-hook   # core.hooksPath=.githooks (secret scan + review receipt)
+bash scripts/security-scan.sh --install-hook
 git add .
 git commit -m "chore: initialize from claude-fully-autonomous-template"
 ```
+
+`--install-hook` points git at the committed `.githooks/` directory, which is what turns on
+the secret scan and the review receipt. Run it exactly as written: the safety hook blocks
+any command that names the hooks-path setting directly. `scripts/smoke-perms.sh` fails
+until this has been done, so an unattended run cannot start without the commit gates.
 
 The hook install is per-clone, not per-repo-content, so it must run here -- and before the
 first commit, so nothing can land unscanned. It degrades to a warning when no scanner is

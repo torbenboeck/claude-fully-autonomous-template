@@ -99,6 +99,12 @@ docs/reviews/<timestamp>.md
 A FAIL deletes the receipt, so a stale PASS from an earlier round can never wave a later,
 worse change through.
 
+The digest is a **git tree hash of the working tree** (HEAD plus every non-bookkeeping
+change, built in a throwaway index — the real index is never touched). That makes it
+independent of staging: a new file hashes the same whether it is untracked, added or
+committed-to-be, so the normal order *review → `git add -A` → commit* works. Binary and
+large files are bound by content too, even though the reviewer only sees their names.
+
 ### Bound to content, not to time
 
 An mtime rule ("the review must be newer than the last edit") would deadlock this harness:
@@ -108,7 +114,7 @@ loop legitimately rewrites post-PASS:
 
 ```
 tasks.md  verification.md  docs/decisions.md  docs/backlog.md  docs/escalations.md
-docs/reviews/  logs/  deploy/  .claude/state/
+docs/escalations-resolved.md  docs/reviews/  logs/  deploy/  .claude/state/
 ```
 
 Anything else — actual code — invalidates the receipt and forces a re-review.
@@ -122,8 +128,14 @@ Anything else — actual code — invalidates the receipt and forces a re-review
   rule, not a hook. Know it; do not rely on it.
 - **The first commit is allowed** (no `HEAD` to review against) so `/init-project` can
   bootstrap.
-- **Partial commits are refused conservatively.** The digest covers the whole working tree,
-  because that is what the reviewer saw.
+- **Partial commits are refused.** The digest covers the whole working tree, because that
+  is what the reviewer saw — so the hook also checks that nothing reviewed is left out of
+  the commit (unstaged edits, untracked files, `git commit <path>`). Stage everything, or
+  `.gitignore` what does not belong in the repo.
+- **The receipt is not a secret.** It guards against the loop *drifting* past the review,
+  not against an agent determined to forge it. The safety hooks block the direct routes
+  (writing the receipt, editing the gate scripts or hooks, overriding `core.hooksPath`),
+  but a shell is a shell; hard guarantees need the container/VM from D-004.
 
 ### Escape hatches
 
@@ -134,8 +146,10 @@ bash scripts/codex-review.sh --digest                   # what the hook will com
 
 `git commit --no-verify` is **not** an escape hatch here: `.claude/hooks/pre_tool_bash.sh`
 blocks it for the agent, precisely so the gate cannot be routed around when a finding is
-inconvenient. The env var is the human's override, and it leaves no trace in the commit
-because it is not meant to be hidden from a reviewer — it is meant to be typed deliberately.
+inconvenient. The env var is the **human's** override: the same hook blocks the agent from
+typing `REVIEW_ASSERT_PASS`, and `pre-commit` refuses it when the commit comes from inside
+a Claude Code session (`CLAUDECODE` set). It leaves no trace in the commit because it is
+not meant to be hidden from a reviewer — it is meant to be typed deliberately, by you.
 
 ## Fallback gates — when the review backend dies mid-run
 

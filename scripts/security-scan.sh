@@ -16,6 +16,8 @@
 #   bash scripts/security-scan.sh --secrets    # fast; what the pre-commit hook runs
 #   bash scripts/security-scan.sh --code       # SAST only
 #   bash scripts/security-scan.sh --deps       # SCA only
+#   bash scripts/security-scan.sh --deps --code   # flags combine
+#   bash scripts/security-scan.sh --check      # is a secret scanner available? (no scan)
 #   bash scripts/security-scan.sh --install-hook
 #
 # Configure (see docs/security-scanning.md):
@@ -23,12 +25,16 @@
 #   SECURITY_SCAN_STRICT=1                 — a MISSING scanner is a failure, not a skip
 #
 # Output: a deterministic final line — "SCAN: PASS" | "SCAN: FAIL" | "SCAN: SKIPPED".
-# Exit:   0 = pass or skipped, 1 = findings, 2 = strict mode with no scanner available.
+# Exit:   0 = every requested scan ran and passed
+#         1 = findings
+#         2 = strict mode and a requested scanner was unavailable
+#         3 = SKIPPED: a requested scanner was unavailable (non-strict). Deliberately NOT 0:
+#             "did not run" must never read as "passed" to a caller that only checks the
+#             exit code (/verify marks it ⏸, pre-commit warns and continues).
 
 set -uo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-MODE="${1:---all}"
 STRICT="${SECURITY_SCAN_STRICT:-0}"
 
 # Docker bind-mounts need a HOST path. Under Git Bash/MSYS the shell rewrites both the
@@ -90,40 +96,52 @@ install_hook() {
   # core.hooksPath points git at the committed .githooks/ directory instead.
   git config core.hooksPath .githooks || { echo "ERROR: not a git repo?" 1>&2; exit 2; }
   chmod +x .githooks/pre-commit 2>/dev/null || true
-  echo "OK: core.hooksPath = .githooks — the secret scan now runs on every commit."
+  echo "OK: core.hooksPath = .githooks — the secret scan + review receipt now gate every commit."
   echo "    Verify with: git config core.hooksPath"
   exit 0
 }
 
-case "$MODE" in
-  --install-hook) install_hook ;;
-  --secrets) run_scan secrets "secret scan" SECRET_SCAN_CMD ;;
-  --code)    run_scan code    "SAST (own code)" SAST_CMD ;;
-  --deps)    run_scan deps    "SCA (dependencies)" SCA_CMD ;;
-  --all|"")
-    run_scan secrets "secret scan"       SECRET_SCAN_CMD
-    run_scan code    "SAST (own code)"   SAST_CMD
-    run_scan deps    "SCA (dependencies)" SCA_CMD
-    ;;
-  *) echo "Unknown mode '$MODE'. Use --secrets | --code | --deps | --all | --install-hook" 1>&2; exit 2 ;;
-esac
+scanner_available() { # $1 = env var name
+  [ -n "$(eval "printf '%s' \"\${$1:-}\"")" ] || docker_ready
+}
+
+[ "$#" -gt 0 ] || set -- --all
+for arg in "$@"; do
+  case "$arg" in
+    --install-hook|--check|--secrets|--code|--deps|--all) ;;
+    *) echo "Unknown mode '$arg'. Use --secrets | --code | --deps | --all | --check | --install-hook" 1>&2; exit 2 ;;
+  esac
+done
+for arg in "$@"; do
+  case "$arg" in
+    --install-hook) install_hook ;;
+    --check)
+      # Preflight for the loop drivers: the commit path needs the SECRET scanner.
+      if scanner_available SECRET_SCAN_CMD; then echo "CHECK: secret scanner available"; exit 0; fi
+      echo "CHECK: no secret scanner (\$SECRET_SCAN_CMD unset and Docker is not running)"; exit 3 ;;
+    --secrets) run_scan secrets "secret scan" SECRET_SCAN_CMD ;;
+    --code)    run_scan code    "SAST (own code)" SAST_CMD ;;
+    --deps)    run_scan deps    "SCA (dependencies)" SCA_CMD ;;
+    --all)
+      run_scan secrets "secret scan"       SECRET_SCAN_CMD
+      run_scan code    "SAST (own code)"   SAST_CMD
+      run_scan deps    "SCA (dependencies)" SCA_CMD
+      ;;
+  esac
+done
 
 echo ""
 if [ "$failed" -gt 0 ]; then
   echo "SCAN: FAIL"
   exit 1
 fi
-if [ "$ran" -eq 0 ]; then
+if [ "$skipped" -gt 0 ]; then
   if [ "$STRICT" = "1" ]; then
-    echo "SCAN: FAIL  (SECURITY_SCAN_STRICT=1 and no scanner was available)"
+    echo "SCAN: FAIL  (SECURITY_SCAN_STRICT=1 and $skipped scanner(s) unavailable)"
     exit 2
   fi
-  echo "SCAN: SKIPPED"
-  exit 0
-fi
-if [ "$skipped" -gt 0 ] && [ "$STRICT" = "1" ]; then
-  echo "SCAN: FAIL  (SECURITY_SCAN_STRICT=1 and $skipped scanner(s) unavailable)"
-  exit 2
+  echo "SCAN: SKIPPED  ($skipped scanner(s) unavailable, $ran ran clean — this is NOT a pass)"
+  exit 3
 fi
 echo "SCAN: PASS"
 exit 0

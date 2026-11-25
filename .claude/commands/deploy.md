@@ -32,9 +32,12 @@ VERSION: $ARGUMENTS
 - Edit the single version source-of-truth. Never edit a version baked into a built
   artifact directly.
 
-## 4. Build (tests are the gate)
+## 4. Build (tests + security scans are the gate)
 - Run the build. Its pretest/prebuild step runs the suite — a red suite blocks the
   deploy entirely. Never bypass.
+- Run `bash scripts/security-scan.sh --code --deps` (SAST + SCA). Exit 1 (`SCAN: FAIL`)
+  blocks the deploy. Exit 3 (`SCAN: SKIPPED` — no scanner available) is **not** a pass:
+  stop and ask the user whether to ship unscanned, and say so in the report.
 - If the project injects the version into the build, grep the built file to confirm
   the new version is present. If not reflected, stop and investigate.
 
@@ -64,7 +67,8 @@ VERSION: $ARGUMENTS
   (web). For native, point to the Capacitor build steps in `docs/DEPLOYMENT.md` if present.
 
 ## Hard rules
-- Never bump version without a passing build (tests green).
+- Never bump version without a passing build (tests green) and a security scan that
+  either passed or was explicitly accepted as skipped by the user.
 - Never use `git add -A` — explicit paths only.
 - Prefer a plain copy for `deploy/latest/`; if a symlink, verify it's not staged as one.
 - Never rewrite history. Local-only projects never push or add a remote; GitHub-opt-in

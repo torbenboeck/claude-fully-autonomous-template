@@ -71,8 +71,11 @@ That sets `git config core.hooksPath .githooks`, so the hook is **version-contro
 travels with the repo** rather than sitting in an untracked `.git/hooks/`. Run it once per
 clone. Verify with `git config core.hooksPath`.
 
-`--no-verify` and `git commit -n` are blocked by `.claude/hooks/pre_tool_bash.sh`, so the
-agent cannot route around the hook when a scan is inconvenient.
+`--no-verify`, `git commit -n` (in any flag cluster) and any attempt to override or change
+`core.hooksPath` are blocked by `.claude/hooks/pre_tool_bash.sh`, so the agent cannot route
+around the hook when a scan is inconvenient. `scripts/smoke-perms.sh` fails when
+`core.hooksPath` is not `.githooks`, and the loop drivers run it first — a fresh clone
+cannot start an unattended run with the commit gates switched off.
 
 ### Add the slow scans to `verification.md`
 
@@ -86,16 +89,31 @@ them:
 
 ## Strictness
 
-By default a missing scanner **skips with a loud warning** and exits 0, so the harness
-never hard-depends on Docker being up. For a real unattended run, invert that:
+Exit codes of `scripts/security-scan.sh`:
+
+| Exit | Final line | Meaning |
+|---|---|---|
+| 0 | `SCAN: PASS` | every requested scan ran and found nothing |
+| 1 | `SCAN: FAIL` | findings |
+| 2 | `SCAN: FAIL` | `SECURITY_SCAN_STRICT=1` and a requested scanner was unavailable |
+| 3 | `SCAN: SKIPPED` | a requested scanner was unavailable (non-strict) |
+
+"Did not run" is deliberately **not** exit 0, so no caller can mistake it for a pass:
+`/verify` records exit 3 as `⏸` (which blocks `DONE` unless explicitly waived), `/deploy`
+stops and asks, and the `pre-commit` hook warns loudly and lets the commit through — the
+harness never hard-depends on Docker being up for an interactive commit.
+
+For an unattended run that is not good enough, so the loop drivers (`ralph.sh`,
+`ralph.ps1`, `run-supervised.sh`) default to
 
 ```bash
 export SECURITY_SCAN_STRICT=1
 ```
 
-Now an unavailable scanner is a failure (exit 2) rather than a silent no-op. Use it in CI
-and before any long autonomous run — a gate that quietly did nothing is worse than no gate,
-because you believe it ran.
+and refuse to start when no secret scanner is available (`security-scan.sh --check`). Now
+an unavailable scanner is a failure (exit 2) rather than a silent no-op — a gate that
+quietly did nothing is worse than no gate, because you believe it ran. To run a loop
+unscanned anyway, say so explicitly: `SECURITY_SCAN_STRICT=0 bash scripts/ralph.sh`.
 
 ## .NET: lockfiles are a prerequisite for SCA
 

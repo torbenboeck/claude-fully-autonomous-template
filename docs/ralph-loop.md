@@ -47,17 +47,33 @@ not fire**. What *does* still fire is **PreToolUse hooks**. This template theref
 ships its own **self-contained, fail-closed hooks**:
 
 - `.claude/hooks/pre_tool_bash.sh` — blocks destructive `rm`, force-push always (plain
-  `git push` too on local-only projects),
-  pipe-to-shell RCE, `sudo`, disk-level ops, and secret reads.
-- `.claude/hooks/pre_tool_write.sh` — blocks writes to secrets/keys/`.git` internals and
-  writes outside the project root.
+  `git push` too on local-only projects), `git reset --hard`/`rebase`, pipe-to-shell RCE,
+  `sudo`, disk-level ops, secret reads, network writes (`curl -d`, `scp`, registry
+  publishes), `gh` write subcommands, and every route around the commit gates
+  (`--no-verify`, `commit -n`, `core.hooksPath`, `REVIEW_ASSERT_PASS`, the review receipt).
+- `.claude/hooks/pre_tool_write.sh` — blocks writes to secrets/keys/`.git` internals,
+  `.mcp.json`, and writes outside the project root.
+- **The harness is read-only to the agent**: both hooks refuse to touch `.claude/hooks/`,
+  `.claude/settings*.json`, `.githooks/`, the gate scripts and the review receipt. To
+  maintain the harness yourself with Claude, start it with `HARNESS_EDIT=1` in the
+  environment (never during a loop; `smoke-perms.sh` fails while it is set).
+- **Fail-closed for real**: Claude Code only blocks on exit code 2, so each hook is wired
+  as `bash <hook> || exit 2`, traps any unexpected status into 2, and blocks a payload it
+  cannot parse. A missing `bash`, `_lib.sh` or hook file therefore blocks instead of
+  silently allowing.
+
+The Bash hook is pattern matching on a shell string — a tripwire for the obvious and the
+accidental, not a sandbox. For hard containment run the loop in a container/VM.
 
 Unlike the gated template, these are **local to the repo** — you do **not** need a
 global `~/.claude/` harness. They're wired in `settings.json` under `hooks.PreToolUse`.
 
 **Before any unattended run: `bash scripts/smoke-perms.sh`.** It fires known-dangerous
-payloads at the hooks and confirms they block (exit 2) and allow safe ones. If it fails,
-the hooks aren't wired — do **not** run Ralph until fixed.
+payloads at the hooks and confirms they block (exit 2) and allow safe ones, then checks
+the wiring itself: `settings.json` points at the hooks, and git's `core.hooksPath` is
+`.githooks` (per-clone state — run `bash scripts/security-scan.sh --install-hook` once).
+If it fails, the hooks aren't wired — do **not** run Ralph until fixed. The loop drivers
+run it for you and refuse to start on failure.
 
 For maximum isolation on truly unsupervised runs, also run the whole loop inside a
 Docker container or disposable VM (Anthropic's sandboxing guidance — see

@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Private Claude profile: keep Ralph/vibe sessions off the work gateway (work config
-# lives in ~/.claude; private auth+settings in .claude-private). Respects an explicit
-# pre-set CLAUDE_CONFIG_DIR. USERPROFILE wins on Git Bash so claude.exe gets a Windows path.
-export CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-${USERPROFILE:-$HOME}/.claude-private}"
 # run-supervised.sh — autonomous build with a SUPERVISOR Claude that triages escalations.
 # Policy (low-interruption): worker runs up to 5 fix+re-review cycles with Codex, decides
 # trivial/aesthetic calls itself, defers non-critical unsolved items to docs/backlog.md and
@@ -30,6 +26,11 @@ export MAX_ITERATIONS="${MAX_ITERATIONS:-150}"
 # resolve / defer / escalate-to-human. That second job is where depth actually pays.
 export RALPH_MODEL="${RALPH_MODEL:-sonnet}"
 SUPERVISOR_MODEL="${SUPERVISOR_MODEL:-opus}"
+
+# Same defaults as ralph.sh (see the notes there): no profile-level MCP servers in an
+# unattended run (D-014), and a missing scanner is a failure, not a silent skip (D-015).
+export RALPH_CLAUDE_FLAGS="${RALPH_CLAUDE_FLAGS---strict-mcp-config}"
+export SECURITY_SCAN_STRICT="${SECURITY_SCAN_STRICT:-1}"
 
 # --- worker prompt: one task per iteration, Codex-gated, low-interruption policy ---
 export LOOP_PROMPT='Read CLAUDE.md and spec/ (the spec is normative — spec wins; an explicit [OPEN] marker is a deliberate user call — surface it; for ordinary silence or contradiction follow SPEC SILENCE below). Pick the first unchecked task in tasks.md. Implement it fully, honoring THIS project'\''s non-negotiable invariants as stated in CLAUDE.md and spec/ (e.g. determinism, module boundaries, rules/spec fidelity, data integrity, accessibility incl. valid a11y markup, i18n, local-only — whatever that project declares). Self-verify GREEN: run the project'\''s tests + build (and typecheck/lint if it has them). Never proceed red. Then run the adversarial Codex review: bash scripts/codex-review.sh.
@@ -63,6 +64,7 @@ ts="$(date +%Y%m%d-%H%M%S)"; log="logs/supervised-$ts.log"; mkdir -p logs docs
 echo "== Supervised autonomous build (low-interruption policy) =="
 echo "Review gate:    ${CODEX_REVIEW_CMD:-<unset>}   fallback: ${REVIEW_FALLBACK_CMD-claude -p}"
 echo "Models:         worker=$RALPH_MODEL  supervisor=$SUPERVISOR_MODEL"
+echo "Security scan:  strict=$SECURITY_SCAN_STRICT   Claude flags: ${RALPH_CLAUDE_FLAGS:-<none>}"
 echo "Max iterations: $MAX_ITERATIONS   (supervisor rounds: $MAX_SUPERVISOR_ROUNDS)"
 echo "Log: $log   (follow: tail -f $log  |  dashboard: bash scripts/watch-progress.sh)"
 bash scripts/smoke-perms.sh || { echo "Smoke test failed — aborting."; exit 1; }
@@ -79,7 +81,8 @@ for round in $(seq 1 "$MAX_SUPERVISOR_ROUNDS"); do
       echo ">> NEEDS-HUMAN escalation — stopping for your decision. See docs/escalations.md."; printf '\a'; exit 3
     fi
     echo ">> Escalation detected — invoking supervisor to triage..."
-    claude --dangerously-skip-permissions --model "$SUPERVISOR_MODEL" -p "$RESOLVER_PROMPT" || echo "WARN: supervisor invocation exited non-zero."
+    # shellcheck disable=SC2086  # flag list: word-splitting is intended
+    claude --dangerously-skip-permissions $RALPH_CLAUDE_FLAGS --model "$SUPERVISOR_MODEL" -p "$RESOLVER_PROMPT" || echo "WARN: supervisor invocation exited non-zero."
     if needs_human; then
       echo ">> Supervisor escalated to you (NEEDS-HUMAN). Stopping. See docs/escalations.md."; printf '\a'; exit 3
     elif open_escalation; then

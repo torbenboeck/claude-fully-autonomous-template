@@ -11,6 +11,11 @@
     MAX_CONSEC_FAILS and RALPH_SKIP_SMOKE are honoured when the matching
     parameter is not passed explicitly, so wrappers can drive either script.
 
+    Also as in ralph.sh: RALPH_CLAUDE_FLAGS (default '--strict-mcp-config', so MCP
+    servers from your Claude profile do not load in an unattended run -- D-014) and
+    SECURITY_SCAN_STRICT (defaults to 1 here; the loop refuses to start without a
+    secret scanner unless you set it to 0 -- D-015).
+
 .PARAMETER MaxIterations
     Maximum loop iterations before giving up. Default: $env:MAX_ITERATIONS or 60.
 
@@ -47,9 +52,8 @@ param(
 )
 
 
-# Private Claude profile: keep Ralph/vibe sessions off the work gateway (work config
-# lives in ~/.claude; private auth+settings in .claude-private).
-if (-not $env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR = Join-Path $env:USERPROFILE ".claude-private" }
+# Claude profile: the default one (~/.claude). Set $env:CLAUDE_CONFIG_DIR yourself before
+# calling this script if the loop should run under a different profile.
 $ErrorActionPreference = 'Stop'
 
 $projectDir = Split-Path -Parent $PSScriptRoot
@@ -60,6 +64,10 @@ if ($MaxIterations -lt 0)  { $MaxIterations  = if ($env:MAX_ITERATIONS)    { [in
 if ($MaxConsecFails -lt 0) { $MaxConsecFails = if ($env:MAX_CONSEC_FAILS)  { [int]$env:MAX_CONSEC_FAILS }  else { 5 } }
 if ([string]::IsNullOrWhiteSpace($LoopPrompt) -and $env:LOOP_PROMPT) { $LoopPrompt = $env:LOOP_PROMPT }
 if ([string]::IsNullOrWhiteSpace($Model)) { $Model = if ($env:RALPH_MODEL) { $env:RALPH_MODEL } else { 'sonnet' } }
+# An explicitly empty RALPH_CLAUDE_FLAGS means "no extra flags"; unset means the default.
+$claudeFlags = if ($null -eq $env:RALPH_CLAUDE_FLAGS) { '--strict-mcp-config' } else { $env:RALPH_CLAUDE_FLAGS }
+$claudeFlagList = @($claudeFlags -split '\s+' | Where-Object { $_ })
+if (-not $env:SECURITY_SCAN_STRICT) { $env:SECURITY_SCAN_STRICT = '1' }
 
 if (-not (Test-Path 'verification.md')) {
     Write-Host "verification.md not found. Create them from the source template repo's templates/ first (see README)." -ForegroundColor Red
@@ -87,13 +95,24 @@ if ([string]::IsNullOrWhiteSpace($env:CODEX_REVIEW_CMD) -and [string]::IsNullOrW
     exit 1
 }
 
-# Safety gate: prove the fail-closed hooks are live before running unattended.
+# Safety gate: prove the fail-closed hooks are live AND wired before running unattended.
 # (--dangerously-skip-permissions bypasses settings.json rules; only PreToolUse hooks fire.)
 $skipSmokeEnv = ($env:RALPH_SKIP_SMOKE -eq '1')
 if (-not $SkipSmoke -and -not $skipSmokeEnv -and (Test-Path 'scripts/smoke-perms.ps1')) {
     & pwsh -NoProfile -File 'scripts/smoke-perms.ps1'
     if ($LASTEXITCODE -ne 0) {
         Write-Host "ERROR: smoke-perms failed -- hooks are not wired. Do NOT run Ralph until fixed." -ForegroundColor Red
+        exit 1
+    }
+}
+
+# Strict scanning with no scanner would block every commit and burn the whole run.
+if ($env:SECURITY_SCAN_STRICT -eq '1') {
+    & bash scripts/security-scan.sh --check | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: SECURITY_SCAN_STRICT=1 but no secret scanner is available." -ForegroundColor Red
+        Write-Host "       Set `$env:SECRET_SCAN_CMD or start Docker (see docs/security-scanning.md),"
+        Write-Host "       or run with `$env:SECURITY_SCAN_STRICT='0' to knowingly commit UNSCANNED."
         exit 1
     }
 }
@@ -110,6 +129,10 @@ Write-Host "Project:        $(Split-Path -Leaf $projectDir)"
 Write-Host "Max iterations: $MaxIterations   (abort after $MaxConsecFails consecutive errors)"
 Write-Host "Model:          $Model   (override with -Model or `$env:RALPH_MODEL)"
 Write-Host "Review gate:    $reviewGate   fallback: $fallbackCmd"
+Write-Host "Security scan:  strict=$($env:SECURITY_SCAN_STRICT)   (0 = a missing scanner only warns)"
+Write-Host "Claude flags:   --dangerously-skip-permissions $claudeFlags"
+$profileShown = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { 'default (~/.claude)' }
+Write-Host "Claude profile: $profileShown"
 Write-Host ""
 
 for ($i = 1; $i -le $MaxIterations; $i++) {
@@ -140,7 +163,7 @@ for ($i = 1; $i -le $MaxIterations; $i++) {
         exit 3
     }
 
-    & claude --dangerously-skip-permissions --model $Model -p $LoopPrompt
+    & claude --dangerously-skip-permissions @claudeFlagList --model $Model -p $LoopPrompt
     if ($LASTEXITCODE -ne 0) {
         $consecFails++
         Write-Host "WARN: claude exited with code $LASTEXITCODE on iteration $i (consecutive failures: $consecFails/$MaxConsecFails)" -ForegroundColor Yellow

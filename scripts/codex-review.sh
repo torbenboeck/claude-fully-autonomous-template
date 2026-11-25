@@ -9,11 +9,13 @@
 # Output:  docs/reviews/<timestamp>.md ; prints the final VERDICT line. Exit 0=PASS, 1=FAIL.
 #
 # THE PASS RECEIPT: on PASS this writes .claude/state/cache/review-pass, holding a digest
-# of exactly the change set that was reviewed (bookkeeping files excluded -- see
+# of exactly the working tree that was reviewed (bookkeeping files excluded -- see
 # BOOKKEEPING below). The pre-commit hook recomputes that digest and refuses a commit
 # whose content does not match a PASS. Binding the receipt to CONTENT rather than to a
 # timestamp is what makes this usable: the loop is *required* to edit tasks.md and
 # docs/decisions.md after a PASS, so any freshness rule based on mtime would deadlock.
+# The digest is a git TREE hash of the working tree, so it is identical whether a file is
+# untracked, modified or already staged -- `git add` after a PASS does not invalidate it.
 #
 # BACKENDS (see docs/codex-review-setup.md)
 #   CODEX_REVIEW_CMD      primary reviewer, e.g. 'codex exec --sandbox read-only -'
@@ -44,8 +46,9 @@ esac
 PASS_MARKER=".claude/state/cache/review-pass"
 
 # BOOKKEEPING: files the loop legitimately rewrites AFTER a review has passed (moving the
-# task to ## Done, logging a decision, appending the review itself). They are excluded from
-# the digest so normal loop bookkeeping does not invalidate a valid PASS.
+# task to ## Done, logging a decision, archiving an escalation, appending the review
+# itself). They are excluded from the digest so normal loop bookkeeping does not
+# invalidate a valid PASS.
 # verification.md is excluded too: /verify writes its Status cells mechanically, and the
 # command is forbidden from touching Criterion/Check. That is the one residual blind spot
 # in this gate -- an acceptance criterion could be edited without re-review.
@@ -55,18 +58,79 @@ BOOKKEEPING=(
   ':(exclude)docs/decisions.md'
   ':(exclude)docs/backlog.md'
   ':(exclude)docs/escalations.md'
+  ':(exclude)docs/escalations-resolved.md'
   ':(exclude)docs/reviews'
   ':(exclude)logs'
   ':(exclude)deploy'
   ':(exclude).claude/state'
 )
-is_bookkeeping() { # $1 = path
-  case "$1" in
-    tasks.md|verification.md|docs/decisions.md|docs/backlog.md|docs/escalations.md) return 0 ;;
-    docs/reviews/*|logs/*|deploy/*|.claude/state/*) return 0 ;;
-  esac
-  return 1
+
+# The digest: a git tree hash of (HEAD + every non-bookkeeping change in the working
+# tree), built in a throwaway index so the real index is never touched. Properties:
+#   - content-bound: any edit to a non-bookkeeping file changes it, binary or not;
+#   - staging-independent: untracked / modified / staged all hash the same;
+#   - bookkeeping paths stay pinned at their HEAD version, so editing them is free.
+# git is already a hard requirement, so this needs no sha256sum/shasum portability dance.
+change_digest() {
+  local gd tmp tree
+  gd="$(git rev-parse --git-dir 2>/dev/null)" || return 1
+  tmp="$gd/review-index.$$"
+  rm -f "$tmp" "$tmp.lock"
+  if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
+    GIT_INDEX_FILE="$tmp" git read-tree HEAD >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  fi
+  GIT_INDEX_FILE="$tmp" git add -A -- . "${BOOKKEEPING[@]}" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  tree="$(GIT_INDEX_FILE="$tmp" git write-tree 2>/dev/null)"
+  rm -f "$tmp" "$tmp.lock"
+  [ -n "$tree" ] || return 1
+  printf '%s\n' "$tree"
 }
+
+case "$MODE" in
+  digest)
+    change_digest || { echo "ERROR: could not compute the change-set digest." 1>&2; exit 1; }
+    exit 0
+    ;;
+  assert)
+    # Bootstrap: the initialization commit has nothing to review against.
+    if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then
+      echo "review-gate: first commit (no HEAD yet) — nothing to review against, allowing."
+      exit 0
+    fi
+    if [ ! -f "$PASS_MARKER" ]; then
+      echo "COMMIT BLOCKED — no passing review on record." 1>&2
+      echo "  Run: bash scripts/codex-review.sh   (needs VERDICT: PASS)" 1>&2
+      echo "  Human escape hatch for a non-code commit: REVIEW_ASSERT_PASS=0 git commit ..." 1>&2
+      exit 1
+    fi
+    want="$(head -n1 "$PASS_MARKER" 2>/dev/null)"
+    have="$(change_digest)" || have=""
+    if [ -z "$have" ] || [ "$want" != "$have" ]; then
+      echo "COMMIT BLOCKED — the code changed since the last passing review." 1>&2
+      echo "  reviewed: ${want:-<none>}" 1>&2
+      echo "  now:      ${have:-<digest failed>}" 1>&2
+      echo "  Re-run: bash scripts/codex-review.sh" 1>&2
+      echo "  (Edits to tasks.md / decisions.md / backlog.md / escalations*.md / verification.md" 1>&2
+      echo "   / docs/reviews / logs / deploy do NOT invalidate a PASS — this is real code.)" 1>&2
+      echo "  Human escape hatch: REVIEW_ASSERT_PASS=0 git commit ..." 1>&2
+      exit 1
+    fi
+    # Partial commits are refused: the reviewer saw the WHOLE working tree, so the commit
+    # must carry all of it. (Inside pre-commit, git points GIT_INDEX_FILE at the index
+    # being committed, so this also catches `git commit <path>`.)
+    unstaged="$(git diff --name-only -- . "${BOOKKEEPING[@]}" 2>/dev/null | head -n 5)"
+    untracked_left="$(git ls-files --others --exclude-standard -- . "${BOOKKEEPING[@]}" 2>/dev/null | head -n 5)"
+    if [ -n "$unstaged$untracked_left" ]; then
+      echo "COMMIT BLOCKED — partial commit. The review covered the whole working tree, but" 1>&2
+      echo "  these reviewed changes are not in this commit:" 1>&2
+      printf '%s\n' $unstaged $untracked_left | sed 's/^/    /' 1>&2
+      echo "  Stage everything (git add -A), or .gitignore what does not belong in the repo." 1>&2
+      exit 1
+    fi
+    echo "review-gate: PASS on record matches this change set ($(sed -n '2p' "$PASS_MARKER" 2>/dev/null))."
+    exit 0
+    ;;
+esac
 
 PRIMARY_CMD="${CODEX_REVIEW_CMD:-}"
 FALLBACK_CMD="${REVIEW_FALLBACK_CMD-claude -p}"
@@ -77,21 +141,12 @@ ts="$(date +%Y%m%d-%H%M%S)"
 out="docs/reviews/${ts}.md"
 
 # 1) Tracked changes vs last commit (or everything if there is no commit yet).
-#    In digest/assert mode the bookkeeping pathspecs are excluded.
-if [ "$MODE" = "review" ]; then
-  if [ -n "$BASE" ]; then
-    base_diff="$(git diff "$BASE" 2>/dev/null)"
-  elif git rev-parse HEAD >/dev/null 2>&1; then
-    base_diff="$(git diff HEAD 2>/dev/null)"
-  else
-    base_diff="$(git diff 2>/dev/null; git diff --cached 2>/dev/null)"
-  fi
+if [ -n "$BASE" ]; then
+  base_diff="$(git diff "$BASE" 2>/dev/null)"
+elif git rev-parse HEAD >/dev/null 2>&1; then
+  base_diff="$(git diff HEAD 2>/dev/null)"
 else
-  if git rev-parse HEAD >/dev/null 2>&1; then
-    base_diff="$(git diff HEAD -- . "${BOOKKEEPING[@]}" 2>/dev/null)"
-  else
-    base_diff="$(git diff -- . "${BOOKKEEPING[@]}" 2>/dev/null; git diff --cached -- . "${BOOKKEEPING[@]}" 2>/dev/null)"
-  fi
+  base_diff="$(git diff 2>/dev/null; git diff --cached 2>/dev/null)"
 fi
 
 # 2) Include UNTRACKED files — git diff omits them, but scaffolding creates new files,
@@ -103,7 +158,6 @@ while IFS= read -r f; do
   case "$f" in
     docs/reviews/*|logs/*|*.lock|*.log) continue ;;
   esac
-  if [ "$MODE" != "review" ] && is_bookkeeping "$f"; then continue; fi
   sz=$(wc -c < "$f" 2>/dev/null || echo 0)
   if [ "$sz" -gt 200000 ]; then
     untracked+=$'\n'"=== NEW FILE (skipped, ${sz} bytes): $f ==="
@@ -115,48 +169,8 @@ while IFS= read -r f; do
 done < <(git ls-files --others --exclude-standard 2>/dev/null)
 
 DIFF="${base_diff}${untracked}"
-# The porcelain fallback is review-only: it is unstable input (it lists bookkeeping files)
-# and would make the digest change for reasons the reviewer never saw.
-[ "$MODE" = "review" ] && [ -z "$DIFF" ] && \
+[ -z "$DIFF" ] && \
   DIFF="$(git status --porcelain; echo '(no diff captured; review the working tree files directly)')"
-
-# git is already a hard requirement, so hash-object is the one digest tool guaranteed to be
-# present and identical on every host (no sha256sum/shasum portability dance).
-change_digest() { printf '%s' "$DIFF" | git hash-object --stdin; }
-
-case "$MODE" in
-  digest)
-    change_digest
-    exit 0
-    ;;
-  assert)
-    # Bootstrap: the initialization commit has nothing to review against.
-    if ! git rev-parse HEAD >/dev/null 2>&1; then
-      echo "review-gate: first commit (no HEAD yet) — nothing to review against, allowing."
-      exit 0
-    fi
-    if [ ! -f "$PASS_MARKER" ]; then
-      echo "COMMIT BLOCKED — no passing review on record." 1>&2
-      echo "  Run: bash scripts/codex-review.sh   (needs VERDICT: PASS)" 1>&2
-      echo "  Escape hatch for a non-code commit: REVIEW_ASSERT_PASS=0 git commit ..." 1>&2
-      exit 1
-    fi
-    want="$(head -n1 "$PASS_MARKER" 2>/dev/null)"
-    have="$(change_digest)"
-    if [ "$want" = "$have" ]; then
-      echo "review-gate: PASS on record matches this change set ($(sed -n '2p' "$PASS_MARKER" 2>/dev/null))."
-      exit 0
-    fi
-    echo "COMMIT BLOCKED — the code changed since the last passing review." 1>&2
-    echo "  reviewed: $want" 1>&2
-    echo "  staged:   $have" 1>&2
-    echo "  Re-run: bash scripts/codex-review.sh" 1>&2
-    echo "  (Edits to tasks.md / decisions.md / backlog.md / escalations.md / verification.md" 1>&2
-    echo "   / docs/reviews / logs / deploy do NOT invalidate a PASS — this is real code.)" 1>&2
-    echo "  Escape hatch: REVIEW_ASSERT_PASS=0 git commit ..." 1>&2
-    exit 1
-    ;;
-esac
 
 # 3) Adversarial review prompt (deterministic verdict required).
 read -r -d '' PROMPT <<'PROMPT_EOF'
@@ -242,30 +256,14 @@ echo "$VERDICT_LINE"
 mkdir -p "$(dirname "$PASS_MARKER")" 2>/dev/null || true
 case "$VERDICT_LINE" in
   "VERDICT: PASS"*)
-    # Recompute over the bookkeeping-excluded change set: that is what pre-commit compares.
-    MODE=assert
-    if git rev-parse HEAD >/dev/null 2>&1; then
-      pass_diff="$(git diff HEAD -- . "${BOOKKEEPING[@]}" 2>/dev/null)"
-    else
-      pass_diff="$(git diff -- . "${BOOKKEEPING[@]}" 2>/dev/null; git diff --cached -- . "${BOOKKEEPING[@]}" 2>/dev/null)"
+    # The digest of the working tree as it is right now: that is what pre-commit compares.
+    if digest="$(change_digest)"; then
+      printf '%s\n%s\n' "$digest" "$out" > "$PASS_MARKER"
+      exit 0
     fi
-    pass_untracked=""
-    while IFS= read -r f; do
-      [ -z "$f" ] && continue
-      case "$f" in docs/reviews/*|logs/*|*.lock|*.log) continue ;; esac
-      is_bookkeeping "$f" && continue
-      sz=$(wc -c < "$f" 2>/dev/null || echo 0)
-      if [ "$sz" -gt 200000 ]; then
-        pass_untracked+=$'\n'"=== NEW FILE (skipped, ${sz} bytes): $f ==="
-      elif LC_ALL=C grep -qI . "$f" 2>/dev/null; then
-        pass_untracked+=$'\n'"=== NEW FILE: $f ==="$'\n'"$(sed 's/^/+/' "$f")"
-      else
-        pass_untracked+=$'\n'"=== NEW BINARY FILE (omitted): $f ==="
-      fi
-    done < <(git ls-files --others --exclude-standard 2>/dev/null)
-    DIFF="${pass_diff}${pass_untracked}"
-    printf '%s\n%s\n' "$(change_digest)" "$out" > "$PASS_MARKER"
-    exit 0
+    rm -f "$PASS_MARKER"
+    echo "ERROR: PASS, but the change-set digest could not be computed — no receipt written." 1>&2
+    exit 1
     ;;
   *)
     rm -f "$PASS_MARKER"

@@ -2,7 +2,7 @@
 
 Acceptance criteria for what "done" means. `/verify` runs each `Check`, updates `Status` and `Last output`, and appends a Run summary block.
 
-**The DONE signal**: when every criterion is passing (or explicitly accepted as a skip, `⏸`, per `/verify`), the **last non-empty line** of this file is the literal string `DONE` (no punctuation, no whitespace). Ralph reads this to know the loop is finished.
+**The DONE signal**: when every criterion is passing (`✅`) or is a skip (`⏸`) that is explicitly listed under **Waived skips** below, the **last non-empty line** of this file is the literal string `DONE` (no punctuation, no whitespace). Ralph reads this to know the loop is finished.
 
 ## Acceptance criteria
 
@@ -14,7 +14,7 @@ Acceptance criteria for what "done" means. `/verify` runs each `Check`, updates 
 | 4 | No high/critical dependency vulnerabilities | `bash scripts/security-scan.sh --deps` |   |   |
 | 5 | No SAST findings in own code | `bash scripts/security-scan.sh --code` |   |   |
 
-_(Rows 4-5 skip with `⏸` until a scanner is wired — see `docs/security-scanning.md`; set `SECURITY_SCAN_STRICT=1` to make an unavailable scanner a failure instead. The secret scan is not a row here: it runs on every commit via the `pre-commit` hook.)_
+_(Rows 4-5 skip with `⏸` until a scanner is wired — the scan script exits 3 for "did not run", which `/verify` records as `⏸`, never `✅`. An unwaived `⏸` blocks `DONE`, so wire a scanner (see `docs/security-scanning.md`) rather than waiving these. `SECURITY_SCAN_STRICT=1` makes an unavailable scanner a hard failure. The secret scan is not a row here: it runs on every commit via the `pre-commit` hook.)_
 
 _(Add criteria as features land. Prefer executable `Check` cells — wrap the command in backticks. Use `manual` only when there's no other choice.)_
 
@@ -24,6 +24,10 @@ _(Add criteria as features land. Prefer executable `Check` cells — wrap the co
 - `Status` is empty / ✅ / ❌ / ⏸ (skipped).
 - `Last output` is the first 80 chars of the check's combined stdout+stderr, with `…` if truncated.
 - `Criterion` and `Check` are authored by humans — `/verify` never modifies them.
+
+## Waived skips
+
+_(Human-authored. One line per accepted `⏸`: `- #<row> — <reason> (<who>, <YYYY-MM-DD>)`. A `⏸` row that is not listed here blocks `DONE`. `/verify` adds a line only on explicit human approval.)_
 
 ## Run summary
 

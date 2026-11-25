@@ -13,15 +13,29 @@
 #    gate is only as strong as the loop prompt remembering to invoke it.
 #
 # Both are bypassed by `git commit --no-verify`, which is why .claude/hooks/pre_tool_bash.sh
-# blocks that flag for the agent. The sanctioned escape for a human is an env var, which is
+# blocks that flag for the agent. The sanctioned escape for a HUMAN is an env var, which is
 # visible in the shell rather than hidden in the commit:
 #   REVIEW_ASSERT_PASS=0 git commit -m "docs: fix typo"
+# It is refused when the commit comes from inside a Claude Code session (CLAUDECODE=1), and
+# pre_tool_bash.sh blocks the agent from typing it in the first place.
 set -uo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-bash scripts/security-scan.sh --secrets || exit 1
+# Exit codes: 0 pass | 1 findings | 2 strict + no scanner | 3 skipped (no scanner, non-strict).
+bash scripts/security-scan.sh --secrets
+case "$?" in
+  0) ;;
+  3) echo "WARN: secret scan SKIPPED — no scanner available, this commit was NOT scanned." 1>&2
+     echo "      Set SECRET_SCAN_CMD / start Docker; SECURITY_SCAN_STRICT=1 turns this into a block." 1>&2 ;;
+  *) exit 1 ;;
+esac
 
+if [ "${REVIEW_ASSERT_PASS:-1}" != "1" ] && [ -n "${CLAUDECODE:-}" ]; then
+  echo "COMMIT BLOCKED — REVIEW_ASSERT_PASS=0 is the human escape hatch; it is not honoured" 1>&2
+  echo "  inside a Claude Code session. Run: bash scripts/codex-review.sh" 1>&2
+  exit 1
+fi
 if [ "${REVIEW_ASSERT_PASS:-1}" = "1" ] && [ -f scripts/codex-review.sh ]; then
   bash scripts/codex-review.sh --assert-pass || exit 1
 fi
