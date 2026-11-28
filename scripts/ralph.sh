@@ -36,6 +36,14 @@ set -uo pipefail   # NB: not -e — a single failing iteration must not kill the
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 
+# The harness is read-only to the agent unless a human sets HARNESS_EDIT=1 for a maintenance
+# session. A loop started with it would hand that override to every worker, so refuse here,
+# before anything else and whether or not the smoke test runs.
+if [ "${HARNESS_EDIT:-0}" = "1" ]; then
+  echo "ERROR: HARNESS_EDIT=1 is set. That is the maintenance override that lets the agent edit hooks, settings and gate scripts; an unattended run must not inherit it. Unset it and start again." 1>&2
+  exit 1
+fi
+
 MAX_ITERATIONS="${MAX_ITERATIONS:-60}"
 MAX_CONSEC_FAILS="${MAX_CONSEC_FAILS:-5}"
 RALPH_MODEL="${RALPH_MODEL:-sonnet}"

@@ -159,7 +159,7 @@ primary produces no parseable verdict at all**.
 
 ```bash
 export CODEX_REVIEW_CMD='codex exec --sandbox read-only -'   # primary
-export REVIEW_FALLBACK_CMD='claude -p'                       # default; '' disables it
+export REVIEW_FALLBACK_CMD='claude -p --disallowedTools "Write,Edit,NotebookEdit,Bash,Task"'   # default; '' disables it
 export REVIEW_BACKEND=auto                                   # auto | primary | fallback
 ```
 
@@ -176,7 +176,8 @@ the network is down.
 | `VERDICT: PASS` | commit proceeds |
 | `VERDICT: FAIL` | blocking — **no fallback**, fix and re-review |
 | no verdict (dead/quota/auth) | fallback runs; its verdict is used, loudly logged |
-| no verdict, fallback also dead | `VERDICT: FAIL (no reviewer available)` — the gate is never disabled |
+| a verdict that cannot be trusted (two verdicts, text after `PASS`, `PASS` then a non-zero exit) | FAIL — **no fallback** |
+| no verdict, fallback also dead | `VERDICT: NONE`, exit 3 — an outage, not a finding; the gate is never disabled, so it still blocks |
 
 ### Pinning, when the primary is known-dead
 
@@ -207,3 +208,32 @@ here is not that: it is an explicit, one-directional, loudly-announced substitut
 *independence*: the reviewer and the author are then the same model family. Prefer a
 different model than the worker is running on (`claude -p --model opus` while the worker
 is on sonnet) so the review is at least not a self-check at the same depth.
+
+## What is saved, and what an outage looks like
+
+The script judges and saves **only the reviewer's final message**. A reviewer's transcript
+lists the instruction files it loaded and every command it ran, so it never reaches the log:
+`codex exec` is run with `--output-last-message`, and any other reviewer can be put in the same
+file mode with `REVIEW_OUTPUT=file` (it then writes its reply to `$REVIEW_LAST_MESSAGE_FILE`).
+The log is drafted under the gitignored `tmp/review/` inside the repository, redacted for
+personal paths there (`scripts/personal-paths.mjs`), and moved to `docs/reviews/` only if the
+redaction succeeded. On a reviewer failure the last 20 lines of its stderr are printed on the
+terminal, redacted, and not saved.
+
+A file whose own diff is larger than `REVIEW_MAX_FILE_DIFF` characters (default 100000) is sent
+as a one-line summary. Its full patch is left in `tmp/review/summarised/` for the duration of the
+run, where a reviewer with read access can open it, and the log header lists every summarised
+file.
+
+Exit codes:
+
+| Exit | Final line | Meaning |
+|---|---|---|
+| 0 | `VERDICT: PASS` | exactly one verdict line, it is `VERDICT: PASS`, it is the last line, and the reviewer exited 0 |
+| 1 | `VERDICT: FAIL` | the reviewer said no, or answered in a form that cannot be trusted, or the script could not do its job (bad `--base`, redaction failed) |
+| 3 | `VERDICT: NONE` | no reviewer produced a verdict: an outage. Nothing was judged, and an earlier receipt is left alone |
+
+`--base`, the log directory and the scratch directory are all checked before a reviewer runs:
+an invalid ref, or a directory that resolves outside the repository (through `..`, an absolute
+path or a link), stops the run. The script needs `node` for those checks and for the redaction;
+`--assert-pass` and `--digest` need only git.

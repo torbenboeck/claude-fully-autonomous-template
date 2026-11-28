@@ -193,6 +193,7 @@ scripts/
   watch-progress.sh        # live read-only dashboard of what the loop is doing
   ralph.sh / ralph.ps1     # Ralph drivers (fresh context per iteration; resilient + escalation halt)
   codex-review.sh          # adversarial review wrapper (tracked diff + untracked files; auto-fallback)
+  personal-paths.mjs       # redacts user-profile paths from a review log before it is published
   security-scan.sh         # secret / SAST / SCA gate (backend-agnostic, like codex-review.sh)
   smoke-perms.sh / .ps1    # prove the hooks fail-closed before unattended runs
   gen-image.mjs / .sh/.ps1 # generic asset generator: manifest-driven, provider-pluggable (2D+3D)
@@ -258,6 +259,8 @@ interview opt-in), review **on the codebase** with local commit on PASS.
 - Once per clone: `bash scripts/security-scan.sh --install-hook`. It points git at
   `.githooks/` (secret scan + review receipt on every commit); `scripts/smoke-perms.sh`
   fails until it has been run.
+- `node` on PATH: the safety hooks parse their payload with it and the review script uses it
+  for path containment and log redaction. Both fail closed without it.
 - `bash` available (Git Bash/WSL on Windows) for the hooks and scripts; `pwsh` for the
   interview renderer.
 - (Recommended) run unsupervised loops inside a container/VM for full isolation.

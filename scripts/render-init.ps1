@@ -515,38 +515,25 @@ if (Test-Path $claudeFinal) {
 }
 
 # ------------------------------------------------------------------ 10c. github projects: allow plain push
-# The fail-closed defaults block ALL plain `git push` (local-only template). For
-# GIT_HOST=github plain push must work; force-push stays blocked everywhere. Patch the
-# bash hook, the settings.json deny list, and BOTH smoke tests (so the safety gate still
-# passes afterwards). Find-patterns are ASCII-only so an ANSI/UTF-8 read mismatch cannot
-# silently miss; replacements are applied with String.Replace (no regex-group expansion).
+# The fail-closed default blocks ALL plain `git push` (local-only template). For GIT_HOST=github
+# a plain push must work; force-push stays blocked everywhere. The hooks read their push policy
+# from a one-word file next to them, so nothing in the hook scripts or the smoke tests is
+# patched: write `github` to push-policy in BOTH hook sets (they must stay identical, and the
+# smoke test checks that) and drop the plain-push line from the settings.json deny list. The
+# smoke test reads the same file and expects a plain push to be allowed in this project.
 if ($answers.GIT_HOST -eq 'github') {
     Write-Step "GIT_HOST=github -> allowing plain push (force-push stays blocked)"
-    $pushPatches = @(
-        @{ File = '.claude\hooks\pre_tool_bash.sh'
-           Pattern = '(?m)^\s*\*"git push"\*\)\s*block "git push[^\r\n]*'
-           Replacement = '  # plain git push allowed: GIT_HOST=github (set by /init-project); force-push stays blocked above.' },
-        @{ File = '.claude\settings.json'
-           Pattern = '(?m)^\s*"Bash\(git push\*\)",\r?\n'
-           Replacement = '' },
-        @{ File = 'scripts\smoke-perms.sh'
-           Pattern = '(?m)^expect_block "git push"\s+pre_tool_bash\.sh[^\r\n]*'
-           Replacement = 'expect_block "git push --force" pre_tool_bash.sh ''{"tool_input":{"command":"git push --force origin main"}}''' },
-        @{ File = 'scripts\smoke-perms.ps1'
-           Pattern = "(?m)^Expect 'git push'[^\r\n]*"
-           Replacement = "Expect 'git push --force' 'pre_tool_bash.sh' '{""tool_input"":{""command"":""git push --force origin main""}}' `$true" }
-    )
-    foreach ($pp in $pushPatches) {
-        $f = Join-Path $ProjectRoot $pp.File
-        if (-not (Test-Path $f)) { Write-Host "WARNING: $($pp.File) missing -- push patch skipped." -ForegroundColor Yellow; continue }
-        $raw = Get-Content -Raw -LiteralPath $f
-        $m = [regex]::Match($raw, $pp.Pattern)
-        if (-not $m.Success) {
-            Write-Host "WARNING: push pattern not found in $($pp.File) -- review manually for GIT_HOST=github." -ForegroundColor Yellow
-            continue
-        }
-        $raw = $raw.Replace($m.Value, $pp.Replacement)
-        Set-Content -LiteralPath $f -Value $raw -NoNewline
+    foreach ($hookDir in @('.claude\hooks', '.codex\hooks')) {
+        $d = Join-Path $ProjectRoot $hookDir
+        if (-not (Test-Path $d)) { Write-Host "WARNING: $hookDir missing -- push policy not written there." -ForegroundColor Yellow; continue }
+        [System.IO.File]::WriteAllText((Join-Path $d 'push-policy'), "github`n")
+    }
+    $settingsFile = Join-Path $ProjectRoot '.claude\settings.json'
+    if (Test-Path $settingsFile) {
+        $raw = Get-Content -Raw -LiteralPath $settingsFile
+        $m = [regex]::Match($raw, '(?m)^\s*"Bash\(git push\*\)",\r?\n')
+        if ($m.Success) { Set-Content -LiteralPath $settingsFile -Value $raw.Replace($m.Value, '') -NoNewline }
+        else { Write-Host "WARNING: plain-push deny rule not found in .claude\settings.json -- review manually for GIT_HOST=github." -ForegroundColor Yellow }
     }
 }
 

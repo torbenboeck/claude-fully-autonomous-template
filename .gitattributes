@@ -7,3 +7,6 @@
 .githooks/*   text eol=lf
 *.ps1  text eol=crlf
 *      text=auto
+# The hook parser ships twice (.claude/hooks, .codex/hooks) and the two copies are compared
+# byte for byte; keep them LF on every platform.
+*.mjs  text eol=lf

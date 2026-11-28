@@ -38,7 +38,7 @@ receipt and `.mcp.json` are read-only to the agent (a human maintains them with
 deny/ask rules are **bypassed**; only hooks fire. The gated template relied on a
 **global** harness for this. For a *fully autonomous, portable* template the safety net
 must travel **with the repo** so a fresh clone is safe out of the box.
-**Cost:** the hooks require `bash` (Git Bash/WSL on Windows). `smoke-perms.sh` verifies
+**Cost:** the hooks require `bash` (Git Bash/WSL on Windows) and `node` (D-021). `smoke-perms.sh` verifies
 before any unattended run that they block, that they fail closed, and that they are actually
 wired — `settings.json` points at them and git's `core.hooksPath` is `.githooks`.
 
@@ -139,7 +139,10 @@ log rather than implicit in a config file.
 
 ## D-017 — The review gate falls back on backend failure, never on a FAIL verdict
 **Chosen:** `codex-review.sh` tries `CODEX_REVIEW_CMD`, and stands in with `REVIEW_FALLBACK_CMD`
-(default `claude -p`) **only when the primary returns no parseable verdict at all**.
+(default `claude -p` with every mutating tool disallowed) **only when the primary returns no
+verdict line at all**. A reviewer that did answer, but not with exactly one clean verdict (two
+verdicts, text after `PASS`, `PASS` from a process that then exits non-zero), counts as having
+said no: that is a FAIL, and it does not reach the fallback either.
 `REVIEW_BACKEND=fallback` hard-pins the stand-in when the primary is known-dead.
 **Why:** D-011 already established that "couldn't run" must be distinguished from FAIL; this makes
 the distinction actionable instead of merely fatal. The line is absolute: falling back on a FAIL
@@ -218,7 +221,8 @@ protections while removing the content false positives.
 ## D-011 — Review must include untracked files; transient review outages are retried, not FAIL
 **Chosen:** `codex-review.sh` sends the tracked diff **plus** the contents of untracked files;
 a review that cannot return a verdict (e.g. shared-quota outage) is treated as retry/escalate,
-never as PASS.
+never as PASS. The script keeps the two apart in its own output: `VERDICT: FAIL` exits 1,
+`VERDICT: NONE` (no reviewer answered) exits 3.
 **Why:** `git diff` omits new files, so reviews of scaffolding falsely reported "missing
 module." And the review tool can share an account quota with other AI usage (image
 generation), so "couldn't run" must be distinguished from FAIL.
@@ -268,3 +272,33 @@ break the loop.
 where `ralph.sh` and `run-supervised.sh` test `grep -qE '^## '` (an open entry). With a
 templated header in the file, the old test reports an escalation on every run. All three now
 use the same test.
+
+## D-021 — Hooks parse, they do not grep; review output is data and is redacted before it is published
+**Chosen:** two rules that came out of the same week of adversarial review (see
+[failure mode 4](failure-modes.md)).
+*Hooks parse.* `payload.mjs`, next to the hooks, decodes the tool payload with a JSON parser and
+hands the hook the decoded value: the write target, or the command split into simple commands
+with quotes, escapes, wrappers and flag spellings normalised. The write hook then resolves the
+target on the filesystem (links and junctions followed) and repeats its protected-path rules on
+what the write really hits. Whatever the parser does not model (ANSI-C quoting, brace expansion,
+a variable or substitution as the command name, a download piped into a group) it refuses, and
+the hook blocks. The same hooks ship twice, byte-identical, for Claude Code (`.claude/hooks`)
+and Codex (`.codex/hooks`, wired with repo-relative commands).
+*Review output is data.* `codex-review.sh` judges and saves only the reviewer's final message,
+never its transcript. The log is drafted in a scratch directory inside the repo, redacted for
+personal paths there, and published to `docs/reviews/` only if the redaction succeeded. A file
+too large to send is replaced by a one-line summary with its full patch left readable for the
+reviewer. "No reviewer answered" is its own result (`VERDICT: NONE`, exit 3), not a FAIL.
+**Why:** every hook that matched patterns against the raw JSON was beaten by an encoding: an
+escaped quote, an escaped key name, a decoy key outside `tool_input`, an escaped tab between
+`git` and `push`. Each fix was another pattern, and the reviewer found the next encoding. A
+parser removes the class instead of the instance. On the review side, a reviewer's transcript
+lists the instruction files it loaded and every command it ran, with the paths of the machine it
+ran on, and `docs/reviews/` is committed.
+**Cost:** `node` is now a hard requirement of the hooks and of the review script, in a template
+that is otherwise runtime-agnostic; without it both fail closed. The Bash hook is still a
+tripwire (D-004), and the list in `scripts/smoke-perms.sh` is its contract: it promises those
+cases and the plain spelling of what its rules name, not every spelling a shell accepts. A new
+bypass is a blocker only if it breaks a smoke case or is something an agent would plausibly type
+by accident. Otherwise it goes in `docs/backlog.md`. Refusing what is not modelled costs
+legitimate commands too (`mkdir -p src/{a,b}` is blocked and has to be written out).

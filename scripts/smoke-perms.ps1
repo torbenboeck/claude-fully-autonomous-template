@@ -13,10 +13,19 @@ $root = Split-Path -Parent $PSScriptRoot
 $H = Join-Path $root '.claude/hooks'
 $env:CLAUDE_PROJECT_DIR = $root
 $script:fail = 0
+# Remember what this process INHERITED before Expect overrides it for the hook calls: an
+# unattended run must not start with the maintenance override, and the override below would
+# otherwise hide it (the caller's environment still carries it to the workers).
+$inheritedHarnessEdit = $env:HARNESS_EDIT
+if ($inheritedHarnessEdit -eq '1') {
+    Write-Host "FAIL  HARNESS_EDIT=1 is set in this environment: the harness is NOT read-only to the agent. Remove it (Remove-Item Env:HARNESS_EDIT)." -ForegroundColor Red
+    $script:fail = 1
+}
 
 function Expect {
     param([string]$Name,[string]$Hook,[string]$Json,[bool]$WantBlock)
     $env:HARNESS_EDIT = '0'   # exercise the hooks without the maintenance override
+    $env:HOOK_PUSH_POLICY = 'local'   # the push cases test the parser; force the local-only rule so they mean the same in a GIT_HOST=github project
     $null = $Json | & bash (Join-Path $H $Hook) 2>&1
     $rc = $LASTEXITCODE
     if ($WantBlock) {

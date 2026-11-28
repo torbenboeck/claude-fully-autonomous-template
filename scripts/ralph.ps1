@@ -59,6 +59,14 @@ $ErrorActionPreference = 'Stop'
 $projectDir = Split-Path -Parent $PSScriptRoot
 Set-Location $projectDir
 
+# The harness is read-only to the agent unless a human sets HARNESS_EDIT=1 for a maintenance
+# session. A loop started with it would hand that override to every worker, so refuse here,
+# before anything else and whether or not the smoke test runs.
+if ($env:HARNESS_EDIT -eq '1') {
+    Write-Host "ERROR: HARNESS_EDIT=1 is set. That is the maintenance override that lets the agent edit hooks, settings and gate scripts; an unattended run must not inherit it. Remove it (Remove-Item Env:HARNESS_EDIT) and start again." -ForegroundColor Red
+    exit 1
+}
+
 # Parameter > environment > default (parity with ralph.sh).
 if ($MaxIterations -lt 0)  { $MaxIterations  = if ($env:MAX_ITERATIONS)    { [int]$env:MAX_ITERATIONS }    else { 60 } }
 if ($MaxConsecFails -lt 0) { $MaxConsecFails = if ($env:MAX_CONSEC_FAILS)  { [int]$env:MAX_CONSEC_FAILS }  else { 5 } }

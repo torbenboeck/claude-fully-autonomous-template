@@ -21,6 +21,9 @@ desktop.ini
 *.pem
 *.key
 
+# Your own Claude Code permissions for this clone: personal, never committed
+.claude/settings.local.json
+
 # Claude transient state (runs/cache) is not committed; reviews ARE useful to keep
 .claude/state/runs/
 .claude/state/cache/
@@ -30,6 +33,9 @@ desktop.ini
 # Logs
 *.log
 logs/
+
+# Scratch: review drafts (tmp/review), smoke-test link fixtures, test sandboxes
+tmp/
 
 # Coverage / test output
 coverage/

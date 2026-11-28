@@ -1,6 +1,6 @@
 # Failure modes
 
-Three things that went wrong while this harness was building real projects, what it did about
+Things that went wrong while this harness was building real projects, what it did about
 them, and which rule came out of each. All of it is reconstructed from the committed files of the
 projects in question (git log, `docs/decisions.md`, `docs/escalations.md`, `docs/reviews/`), not
 from memory. Where a causal link is my reading of the timeline rather than something a file
@@ -102,3 +102,109 @@ decision that could not be implemented. That reading is mine. The resolved entri
 `docs/escalations.md` as comments rather than deleted, and that habit became
 [D-020](design-decisions.md): archive resolved escalations, do not delete them, because without
 the record there is no way to count them afterwards.
+
+## 4. The hook that grepped
+
+In November I prepared the harness and the three games it had built for open source, and ran one
+more round of adversarial review over the shared tooling in each game repository before making
+anything public. The review script, the safety hooks and their smoke tests are copies of the
+ones in this repository, so what the reviewer found there was true here as well. Most of what
+follows is in the committed review logs and decision logs of Bunny's Word Quest, which was the
+reference copy. Where I only have a session's own account of an event, I say so.
+
+The write hook was the first thing to fall. It pulled `file_path` out of the raw tool payload
+with a pattern and then checked the text. Over two days the reviewer got past it with an
+escaped quote that cut the match short, a key name spelled with a unicode escape, a decoy
+`file_path` outside `tool_input`, a relative `.git/config`, `.ENV` in capitals, `.git./config`
+with the trailing dot that Windows strips, and `.env::$DATA`, which writes the same file through
+an NTFS stream. Each of those got its own fix and its own smoke case, and each fix was one more
+pattern on text. The Bash hook had the same construction and failed the same way, with an
+escaped tab between `git` and `push`. The repair that held was to stop matching the payload and
+parse it. A small node program now decodes the JSON and hands the hook the decoded value, and
+the hook blocks when there is no node or no parse. Later the reviewer pointed out that a path
+inside the repository can be a junction to somewhere outside it, so the write hook now resolves
+the target on the filesystem as well and repeats its rules on the path the write would really
+hit.
+
+The Bash hook did not converge in the same way. Once the command was parsed, the reviewer moved
+on to the shell itself: a push inside a quoted command substitution, `env -u NAME git push`,
+a redirection placed before the command name, `time -p git push`, a download piped into
+`( sh )`. On 25 November three review rounds in a row each failed on spellings the round before
+had not covered, and the parser grew with every one. I stopped it there and wrote the decision
+down. The Bash hook is a tripwire for the plain and the accidental spelling of a blocked
+command, the smoke suite is the list of what it promises, and anything the parser does not
+model is refused instead of guessed at. Containment against a command that is obfuscated on
+purpose comes from the pre-push hook, the branch protection on the remote and running the loop
+in a container. The last verdict from the independent reviewer on that branch was a FAIL with
+two findings. Both were fixed and the branch was merged without another review. That was my
+override as the human, and the decision log in that repository says so in those words.
+
+The review script failed in ways of its own. Three reviews started in parallel on
+23 November emptied the reviewer's usage quota, by my notes from that day, and one call was
+rejected outright because the change set was larger than the reviewer's input limit of
+1,048,576 characters. That is why the script now sends an oversized file as a one-line
+summary and leaves the full patch where the reviewer can read it. One session told me it had
+deleted the header-only log from that rejected call, so that log no longer exists. The
+reviewer's transcript turned out to contain the instruction files it had loaded and the paths
+of my machine, so the script now saves the final message only and redacts personal paths in a
+scratch directory before anything reaches `docs/reviews/`. On 25 November the quota ran out
+again, and the copy of the script in the game repositories recorded the two runs that got no
+answer as `VERDICT: FAIL`. Nothing had been reviewed, so that label was wrong. This repository
+already kept an outage apart from a FAIL when it chose whether to fall back (D-011, D-017), and
+it now keeps them apart in what it prints too, with `VERDICT: NONE` and its own exit code.
+
+With the reviewer out of quota I let the stand-in reviewer run once. It is the same model
+family as the worker, which D-016 warns about. It reported two bypasses of the Bash hook and
+described four commands that got through. The session checked each against the committed hook
+and found that two of them were in fact blocked. The two real gaps were fixed, and the next
+review went back to the independent reviewer as soon as its quota returned. I read that as the
+fallback being worth having and its findings being worth checking.
+
+Two smaller things happened on the way. By one session's account, its patch script used a
+string replacement whose replacement text contained `$'`, which JavaScript treats as an
+instruction, and the hook's parser came out of it unable to parse. From that moment the hooks
+blocked every command and every write that session attempted, including the ones that would
+have repaired the file, and it had to be restored from git by hand. The probe the session had just run
+was worthless for the same reason, since every command was blocked because the parser crashed
+and not because a rule matched. A smoke suite needs cases that must be allowed as much as cases
+that must be blocked, and this one has them. In this repository the agent cannot edit the hooks
+at all without a human setting `HARNESS_EDIT=1`. And by my notes, Claude Code's auto mode at
+one point stopped a session from reading `.git` through PowerShell.
+
+The decision to treat the Bash hook as a tripwire named the pre-push hook as one of the layers
+that do the real containing. A few hours later a session pointed out that git's hooks path had
+never been set in that clone, so the pre-push hook had not run there at all, and the same was
+true of the second game repository. The file was committed and tested, and nothing called it.
+I set the path in both clones and their smoke scripts now fail when it is missing, which is the
+check this repository's own smoke script already made for its commit gates. In the third
+repository a branch switch stopped halfway through the merge, because `deploy/latest` was a
+junction to a version folder that the other branch did not have. Git removed the folder, the
+junction pointed at nothing, and the checkout could not continue. Nothing was lost, since the
+tree had been clean, but it took a restore from the branch before the merge could go through,
+and `deploy/latest` is a plain copy from now on.
+
+Porting all of this back here, the tests I wrote for the merged review script failed on their
+first run, and the cause was not in the new code. The receipt digest from D-018 excluded the
+bookkeeping paths by passing them to `git add` as exclude pathspecs, and git refuses that as
+soon as one of those paths is also gitignored and exists, which `logs/` does in every
+supervised run. The digest could not be computed, so a PASS would have been reported as a
+failure to write the receipt. That code had been written, smoke-tested and committed without a
+review, because the review of it had ended in an expired login.
+
+The port then went through the same review as the games, with the independent reviewer and
+this repository's own script. It failed three times. The reviewer found that an option value
+written together with its flag, as in `curl -dhello`, slipped past the network rules, that the
+PowerShell driver could start a run with the maintenance override still set, and that a file
+forced past `.gitignore` was not covered by the receipt. In the next two runs it found that a
+project set up for GitHub could no longer pass its own smoke test, because the setup script
+edited the text of a hook that now has to match its copy, that a rejected review could leave an
+older receipt in place if publishing the log failed afterwards, and that `curl.exe` was not
+recognised as `curl`. All of these are fixed and have tests. None of them was a contrived
+spelling, and several were in code I had written the same week. I had set a limit of two rounds
+and ran three. I stopped there and committed without a fourth review, so the last verdict from
+the independent reviewer on this repository is a FAIL whose findings are fixed and have not
+been reviewed again. The commit message says the same.
+
+What is accepted and not solved is in [`backlog.md`](backlog.md). The rule that came out of it is
+[D-021](design-decisions.md): hooks parse, they do not grep, and review output is data that is
+redacted before it is published.
