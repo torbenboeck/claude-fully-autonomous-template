@@ -139,12 +139,15 @@ in a container. The last verdict from the independent reviewer on that branch wa
 two findings. Both were fixed and the branch was merged without another review. That was my
 override as the human, and the decision log in that repository says so in those words.
 
-The review script failed in ways of its own. Three reviews started in parallel on
-23 November emptied the reviewer's usage quota, by my notes from that day, and one call was
-rejected outright because the change set was larger than the reviewer's input limit of
-1,048,576 characters. That is why the script now sends an oversized file as a one-line
-summary and leaves the full patch where the reviewer can read it. One session told me it had
-deleted the header-only log from that rejected call, so that log no longer exists. The
+The review script failed in ways of its own. On 23 November three reviews were started within
+two minutes of each other, one in each game repository, and the next run in the reference
+repository came back with no answer at all. The commit that holds its log calls it the
+usage-limit failure. One session also told me that its first call that day had been rejected
+because the change set was larger than the reviewer's input limit of 1,048,576 characters, and
+that it had deleted the header-only log from that call, so that log no longer exists. The
+change sets did contain old review transcripts of several hundred thousand characters each,
+which is why the script now sends an oversized file as a one-line summary and leaves the full
+patch where the reviewer can read it. The
 reviewer's transcript turned out to contain the instruction files it had loaded and the paths
 of my machine, so the script now saves the final message only and redacts personal paths in a
 scratch directory before anything reaches `docs/reviews/`. On 25 November the quota ran out
@@ -168,8 +171,7 @@ have repaired the file, and it had to be restored from git by hand. The probe th
 was worthless for the same reason, since every command was blocked because the parser crashed
 and not because a rule matched. A smoke suite needs cases that must be allowed as much as cases
 that must be blocked, and this one has them. In this repository the agent cannot edit the hooks
-at all without a human setting `HARNESS_EDIT=1`. And by my notes, Claude Code's auto mode at
-one point stopped a session from reading `.git` through PowerShell.
+at all without a human setting `HARNESS_EDIT=1`.
 
 The decision to treat the Bash hook as a tripwire named the pre-push hook as one of the layers
 that do the real containing. A few hours later a session pointed out that git's hooks path had
@@ -183,7 +185,7 @@ junction pointed at nothing, and the checkout could not continue. Nothing was lo
 tree had been clean, but it took a restore from the branch before the merge could go through,
 and `deploy/latest` is a plain copy from now on.
 
-Porting all of this back here, the tests I wrote for the merged review script failed on their
+Porting all of this back here, the tests written for the merged review script failed on their
 first run, and the cause was not in the new code. The receipt digest from D-018 excluded the
 bookkeeping paths by passing them to `git add` as exclude pathspecs, and git refuses that as
 soon as one of those paths is also gitignored and exists, which `logs/` does in every
@@ -200,7 +202,7 @@ project set up for GitHub could no longer pass its own smoke test, because the s
 edited the text of a hook that now has to match its copy, that a rejected review could leave an
 older receipt in place if publishing the log failed afterwards, and that `curl.exe` was not
 recognised as `curl`. All of these are fixed and have tests. None of them was a contrived
-spelling, and several were in code I had written the same week. I had set a limit of two rounds
+spelling, and several were in code written the same week. I had set a limit of two rounds
 and ran three. I stopped there and committed without a fourth review, so the last verdict from
 the independent reviewer on this repository is a FAIL whose findings are fixed and have not
 been reviewed again. The commit message says the same.
